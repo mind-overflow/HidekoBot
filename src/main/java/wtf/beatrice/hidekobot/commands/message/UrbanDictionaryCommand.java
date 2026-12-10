@@ -1,25 +1,31 @@
 package wtf.beatrice.hidekobot.commands.message;
 
 import net.dv8tion.jda.api.Permission;
-import net.dv8tion.jda.api.components.actionrow.ActionRow;
-import net.dv8tion.jda.api.components.buttons.Button;
-import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
-import org.jsoup.select.Elements;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary;
+import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
 
-import java.io.IOException;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.function.Function;
 
 public class UrbanDictionaryCommand implements MessageCommand
 {
+    private final Function<String, UrbanDictionarySearch.Outcome> lookup;
+
+    public UrbanDictionaryCommand()
+    {
+        this(new UrbanDictionarySearch()::lookup);
+    }
+
+    UrbanDictionaryCommand(Function<String, UrbanDictionarySearch.Outcome> lookup)
+    {
+        this.lookup = lookup;
+    }
 
     @Override
     public LinkedList<String> getCommandLabels()
@@ -65,50 +71,21 @@ public class UrbanDictionaryCommand implements MessageCommand
     @Override
     public void runCommand(MessageReceivedEvent event, String label, String[] args)
     {
-        if (args.length == 0)
+        String term = UrbanDictionarySearch.normalizeTerm(String.join(" ", args));
+        if (term.isEmpty())
         {
             event.getMessage().reply(UrbanDictionary.getNoArgsError()).queue();
             return;
         }
 
-        // sanitize args by only keeping letters and numbers, and adding "+" instead of spaces for HTML parsing
-        StringBuilder termBuilder = new StringBuilder();
-        for (int i = 0; i < args.length; i++)
+        switch (lookup.apply(term))
         {
-            String arg = args[i];
-            termBuilder.append(arg);
-
-            if (i + 1 != args.length) // add spaces between args, but not on the last run
-                termBuilder.append(" ");
+            case UrbanDictionarySearch.Failure failure -> event.getMessage().reply(UrbanDictionary.getSearchError(failure)).queue();
+            case UrbanDictionarySearch.Results results -> {
+                var page = UrbanDictionary.render(results, event.getAuthor(), 0);
+                event.getChannel().sendMessageEmbeds(page.embed()).addComponents(page.buttons()).queue(message ->
+                        UrbanDictionary.track(message, event.getAuthor(), results));
+            }
         }
-
-        String term = UrbanDictionary.sanitizeArgs(termBuilder.toString(), false);
-        String url = UrbanDictionary.generateUrl(term);
-
-        Document doc;
-
-        try
-        {
-            doc = Jsoup.connect(url).get();
-        } catch (IOException e)
-        {
-            event.getMessage().reply(UrbanDictionary.getTermNotFoundError()).queue();
-            return;
-        }
-
-        Elements definitions = doc.getElementsByClass("definition");
-        UrbanDictionary.UrbanSearch search = new UrbanDictionary.UrbanSearch(definitions);
-        MessageEmbed embed = UrbanDictionary.buildEmbed(term, url, event.getAuthor(), search, 0);
-
-        // disable next page if we only have one result
-        Button nextPageBtnLocal = UrbanDictionary.getNextPageButton();
-        if (search.getPages() == 1) nextPageBtnLocal = nextPageBtnLocal.asDisabled();
-
-        event.getChannel()
-                .sendMessageEmbeds(embed)
-                .addComponents(ActionRow.of(UrbanDictionary.getPreviousPageButton().asDisabled(),
-                        nextPageBtnLocal, UrbanDictionary.getDeleteButton()))
-                .queue(message -> UrbanDictionary.track(message, event.getAuthor(), search, term));
-
     }
 }

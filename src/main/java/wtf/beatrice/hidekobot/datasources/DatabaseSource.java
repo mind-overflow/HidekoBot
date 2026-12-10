@@ -469,161 +469,33 @@ public class DatabaseSource
         return false;
     }
 
-    public int getUrbanPage(String messageId)
+    public UrbanState getUrbanState(String messageId)
     {
         String query = """
-                SELECT page
-                FROM urban_dictionary
-                WHERE message_id = ?;
+                SELECT r.user_id, d.page, d.term, d.meanings, d.examples, d.contributors, d.dates
+                FROM urban_dictionary d
+                JOIN command_runners r ON r.message_id = d.message_id
+                JOIN pending_disabled_messages p ON p.message_id = d.message_id
+                WHERE d.message_id = ?;
                 """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
+        try (PreparedStatement statement = dbConnection.prepareStatement(query))
         {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return 0;
-            while (resultSet.next())
+            statement.setString(1, messageId);
+            try (ResultSet row = statement.executeQuery())
             {
-                return resultSet.getInt("page");
+                if (!row.next()) return null;
+                return new UrbanState(row.getString("user_id"), row.getInt("page"), row.getString("term"),
+                        row.getString("meanings"), row.getString("examples"), row.getString("contributors"), row.getString("dates"));
             }
-
         } catch (SQLException e)
         {
             logException(e);
+            return null;
         }
-
-        return 0;
     }
 
-    public String getUrbanMeanings(String messageId)
-    {
-        String query = """
-                SELECT meanings
-                FROM urban_dictionary
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("meanings");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-    }
-
-    public String getUrbanExamples(String messageId)
-    {
-        String query = """
-                SELECT examples
-                FROM urban_dictionary
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("examples");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-    }
-
-    public String getUrbanContributors(String messageId)
-    {
-        String query = """
-                SELECT contributors
-                FROM urban_dictionary
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("contributors");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-    }
-
-    public String getUrbanDates(String messageId)
-    {
-        String query = """
-                SELECT dates
-                FROM urban_dictionary
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("dates");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-    }
-
-    public String getUrbanTerm(String messageId)
-    {
-        String query = """
-                SELECT term
-                FROM urban_dictionary
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("term");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-    }
+    public record UrbanState(String ownerId, int page, String term, String meanings, String examples,
+                             String contributors, String dates) { }
 
     public boolean setUrbanPage(String messageId, int page)
     {
@@ -637,9 +509,7 @@ public class DatabaseSource
         {
             preparedStatement.setInt(1, page);
             preparedStatement.setString(2, messageId);
-            preparedStatement.executeUpdate();
-
-            return true;
+            return preparedStatement.executeUpdate() == 1;
 
         } catch (SQLException e)
         {

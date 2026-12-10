@@ -15,13 +15,13 @@ public class SerializationUtil
         throw new IllegalStateException("Utility class");
     }
 
-    public static <T> String serializeBase64(List<T> dataList)
+    public static String serializeBase64(List<String> dataList)
     {
 
         try (ByteArrayOutputStream bo = new ByteArrayOutputStream();
              ObjectOutputStream so = new ObjectOutputStream(bo))
         {
-            so.writeObject(dataList);
+            so.writeObject(new LinkedList<>(dataList));
             so.flush();
             return Base64.getEncoder().encodeToString(bo.toByteArray());
         } catch (IOException e)
@@ -30,17 +30,16 @@ public class SerializationUtil
         }
     }
 
-    public static <T> LinkedList<T> deserializeBase64(String dataStr)
+    public static List<String> deserializeBase64(String dataStr)
     {
-
-        byte[] b = Base64.getDecoder().decode(dataStr);
-        ByteArrayInputStream bi = new ByteArrayInputStream(b);
-        ObjectInputStream si;
-        try
+        byte[] bytes = Base64.getDecoder().decode(dataStr);
+        try (var input = new ObjectInputStream(new ByteArrayInputStream(bytes)))
         {
-            si = new ObjectInputStream(bi);
-            return LinkedList.class.cast(si.readObject());
-        } catch (IOException | ClassNotFoundException e)
+            input.setObjectInputFilter(ObjectInputFilter.Config.createFilter("maxdepth=3;java.util.LinkedList;!*"));
+            if (!(input.readObject() instanceof LinkedList<?> values))
+                throw new SerializationException("Expected a list of strings");
+            return values.stream().map(String.class::cast).toList();
+        } catch (IOException | ClassNotFoundException | ClassCastException e)
         {
             throw new SerializationException("Error during deserialization", e);
         }
