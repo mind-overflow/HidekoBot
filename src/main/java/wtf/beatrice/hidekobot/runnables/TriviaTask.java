@@ -7,6 +7,8 @@ import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
+import net.dv8tion.jda.api.exceptions.ErrorResponseException;
+import net.dv8tion.jda.api.requests.ErrorResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
@@ -19,34 +21,53 @@ import wtf.beatrice.hidekobot.objects.fun.TriviaSession;
 import wtf.beatrice.hidekobot.util.CommandUtil;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 public class TriviaTask implements Runnable
 {
     private static final Logger LOGGER = LoggerFactory.getLogger(TriviaTask.class);
-    private final User author;
+    private static final long ROUND_SECONDS = 15;
+    private static final long REST_TIMEOUT_SECONDS = 10;
     private final MessageChannel channel;
-
-    private Message previousMessage = null;
-
     private final List<TriviaQuestion> questions;
     private final TriviaCategory category;
     private final TriviaSession session;
+    private final ScheduledExecutorService timer;
+    private final Consumer<Message> trackQuestion;
+    private final Consumer<String> expireQuestion;
+    private final Runnable finish;
+    private Message previousMessage;
     private int iteration;
 
     public TriviaTask(User author, MessageChannel channel, TriviaCategory category,
                       List<TriviaQuestion> questions, TriviaSession session)
     {
-        this.author = author;
+        this(channel, category, questions, session, Cache.getTaskScheduler(), message -> {
+            Cache.getDatabaseSource().trackRanCommandReply(message, author);
+            Cache.getDatabaseSource().queueDisabling(message);
+        }, CommandUtil::disableExpired, () -> Trivia.endSession(channel.getId(), session));
+    }
+
+    TriviaTask(MessageChannel channel, TriviaCategory category, List<TriviaQuestion> questions, TriviaSession session,
+               ScheduledExecutorService timer, Consumer<Message> trackQuestion, Consumer<String> expireQuestion, Runnable finish)
+    {
         this.channel = channel;
         this.category = category;
         this.questions = List.copyOf(questions);
         this.session = session;
+        this.timer = timer;
+        this.trackQuestion = trackQuestion;
+        this.expireQuestion = expireQuestion;
+        this.finish = finish;
     }
 
     public void scheduleNext(long seconds)
     {
-        Cache.getTaskScheduler().schedule(this, seconds, TimeUnit.SECONDS);
+        timer.schedule(this, seconds, TimeUnit.SECONDS);
     }
 
     @Override
@@ -54,25 +75,61 @@ public class TriviaTask implements Runnable
     {
         try
         {
-            advance();
+            revealPrevious().thenCompose(ignored -> advance()).whenComplete((ignored, error) -> {
+                if (error != null) abort(error);
+            });
         } catch (RuntimeException e)
         {
-            Trivia.endSession(channel.getId(), session);
-            LOGGER.warn("Trivia stopped in channel {} ({})", channel.getId(), e.getClass().getSimpleName());
+            abort(e);
         }
     }
 
-    private void advance()
+    private CompletableFuture<Void> revealPrevious()
     {
-        if (previousMessage != null)
+        if (previousMessage == null) return CompletableFuture.completedFuture(null);
+        session.closeRound();
+        try
         {
-            session.closeRound();
-            CommandUtil.disableExpired(previousMessage.getId());
-            String previousCorrectAnswer = questions.get(iteration - 1).correctAnswer();
-            previousMessage.reply("The correct answer was: **" + previousCorrectAnswer + "**!")
-                    .setAllowedMentions(List.of()).complete();
+            expireQuestion.accept(previousMessage.getId());
+        } catch (RuntimeException e)
+        {
+            LOGGER.warn("Could not disable trivia buttons in channel {} ({})", channel.getId(), e.getClass().getSimpleName());
         }
+        String answer = questions.get(iteration - 1).correctAnswer();
+        try
+        {
+            return previousMessage.reply("The correct answer was: **" + answer + "**!").setAllowedMentions(List.of())
+                    .timeout(REST_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit().handle((message, error) -> {
+                        if (error != null) logRevealFailure(error);
+                        return null;
+                    });
+        } catch (RuntimeException e)
+        {
+            logRevealFailure(e);
+            return CompletableFuture.completedFuture(null);
+        }
+    }
 
+    private void logRevealFailure(Throwable error)
+    {
+        Throwable cause = unwrap(error);
+        if (!(cause instanceof ErrorResponseException discord && discord.getErrorResponse() == ErrorResponse.UNKNOWN_MESSAGE))
+            LOGGER.warn("Could not reveal trivia answer in channel {} ({})", channel.getId(), cause.getClass().getSimpleName());
+    }
+
+    private void abort(Throwable error)
+    {
+        finish.run();
+        LOGGER.warn("Trivia stopped in channel {} ({})", channel.getId(), unwrap(error).getClass().getSimpleName());
+    }
+
+    private static Throwable unwrap(Throwable error)
+    {
+        return error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+    }
+
+    private CompletableFuture<Void> advance()
+    {
         if (iteration >= questions.size())
         {
 
@@ -132,10 +189,8 @@ public class TriviaTask implements Runnable
                     "No one played \uD83D\uDE2D", false);
             if (!othersString.isEmpty()) scoreboardBuilder.addField("☁️ Others", othersString, false);
 
-            channel.sendMessage(scoreboardText).addEmbeds(scoreboardBuilder.build()).queue();
-
-            Trivia.endSession(channel.getId(), session);
-            return;
+            return channel.sendMessage(scoreboardText).addEmbeds(scoreboardBuilder.build())
+                    .timeout(REST_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit().thenRun(finish);
         }
 
         TriviaQuestion currentTriviaQuestion = questions.get(iteration);
@@ -177,17 +232,14 @@ public class TriviaTask implements Runnable
 
         embedBuilder.addField("❓ Question", currentTriviaQuestion.question(), false);
 
-        previousMessage = channel
-                .sendMessageEmbeds(embedBuilder.build())
-                .setComponents(ActionRow.of(answerButtons))
-                .complete();
-
-
-        session.openRound(previousMessage.getId());
-        Cache.getDatabaseSource().trackRanCommandReply(previousMessage, author);
-        Cache.getDatabaseSource().queueDisabling(previousMessage);
-        iteration++;
-        scheduleNext(15);
+        return channel.sendMessageEmbeds(embedBuilder.build()).setComponents(ActionRow.of(answerButtons))
+                .timeout(REST_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit().thenAccept(message -> {
+                    previousMessage = message;
+                    trackQuestion.accept(message);
+                    session.openRound(message.getId());
+                    iteration++;
+                    scheduleNext(ROUND_SECONDS);
+                });
     }
 
     private static String buttonLabel(String answer)

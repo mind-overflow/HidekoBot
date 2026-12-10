@@ -75,10 +75,8 @@ public class TriviaCommand implements MessageCommand
 
         if (Trivia.isRunning(channel.getId()))
         {
-            // todo: also what if the bot stops (database...?)
-            // todo: also what if the message is already deleted
-            Message err = event.getMessage().reply(Trivia.getTriviaAlreadyRunningError()).complete();
-            Cache.getTaskScheduler().schedule(() -> err.delete().queue(), 10, TimeUnit.SECONDS);
+            event.getMessage().reply(Trivia.getTriviaAlreadyRunningError())
+                    .queue(message -> message.delete().queueAfter(10, TimeUnit.SECONDS, ignored -> { }, error -> { }));
             return;
         }
 
