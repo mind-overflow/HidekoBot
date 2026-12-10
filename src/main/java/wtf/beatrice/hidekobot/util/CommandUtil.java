@@ -17,8 +17,10 @@ import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.HidekoBot;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
+import wtf.beatrice.hidekobot.datasources.DatabaseSource.PendingInteraction;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -42,16 +44,40 @@ public class CommandUtil
      */
     public static void delete(ButtonInteractionEvent event)
     {
-        // check if the user interacting is the same one who ran the command
-        if (!(Cache.getDatabaseSource().isUserTrackedFor(event.getUser().getId(), event.getMessageId())))
+        String id = event.getMessageId();
+        var lease = MessageInteractionGuard.tryAcquire(id);
+        if (lease == null)
         {
-            event.reply("❌ You did not run this command!").setEphemeral(true).queue();
+            event.reply(MessageInteractionGuard.BUSY).setEphemeral(true).queue();
             return;
         }
-
-        event.deferEdit().queue(hook -> event.getMessage().delete().queue(
-                ignored -> Cache.getDatabaseSource().untrackExpiredMessage(event.getMessageId()),
-                error -> hook.sendMessage("I couldn't delete that message.").setEphemeral(true).queue()));
+        var database = Cache.getDatabaseSource();
+        boolean queued = false;
+        try
+        {
+            if (!database.isUserTrackedFor(event.getUser().getId(), id))
+            {
+                event.reply("❌ You did not run this command!").setEphemeral(true).queue();
+                return;
+            }
+            event.deferEdit().queue(hook -> {
+                Runnable failed = () -> {
+                    lease.close();
+                    hook.sendMessage("I couldn't delete that message.").setEphemeral(true).queue();
+                };
+                try
+                {
+                    event.getMessage().delete().queue(ignored -> finishExpiry(id, database, lease), error -> failed.run());
+                } catch (RuntimeException e)
+                {
+                    failed.run();
+                }
+            }, error -> lease.close());
+            queued = true;
+        } finally
+        {
+            if (!queued) lease.close();
+        }
     }
 
 
@@ -99,83 +125,77 @@ public class CommandUtil
     }
 
 
-    /**
-     * Method to disable all buttons from an expired message.
-     *
-     * @param messageId the message id to disable.
-     */
+    /** Close a tracked message immediately, e.g. when a trivia round ends. */
     public static void disableExpired(String messageId)
     {
-        DatabaseSource databaseSource = Cache.getDatabaseSource();
+        disableTrackedMessage(messageId, null, Cache.getDatabaseSource(), HidekoBot.getAPI());
+    }
 
-        String channelId = databaseSource.getQueuedExpiringMessageChannel(messageId);
+    public static void disableDueMessage(String messageId, LocalDateTime cutoff)
+    {
+        disableTrackedMessage(messageId, cutoff, Cache.getDatabaseSource(), HidekoBot.getAPI());
+    }
 
-        // todo: warning, the following method + related if check are thread-locking.
-        // todo: we should probably merge the two tables somehow, since they have redundant information.
-        ChannelType msgChannelType = databaseSource.getTrackedMessageChannelType(messageId);
-
-        MessageChannel textChannel = null;
-
-        // this should never happen, but only message channels are supported.
-        if (channelId == null || msgChannelType == null || !msgChannelType.isMessage())
+    static void disableTrackedMessage(String id, LocalDateTime cutoff, DatabaseSource database, JDA api)
+    {
+        var lease = MessageInteractionGuard.tryAcquire(id);
+        if (lease == null) return;
+        boolean queued = false;
+        Runnable finish = () -> finishExpiry(id, database, lease);
+        try
         {
-            databaseSource.untrackExpiredMessage(messageId);
-            return;
-        }
+            // Read after acquiring the lease: a page change may have extended the original deadline.
+            PendingInteraction pending = database.getPendingInteraction(id);
+            if (pending == null || (cutoff != null && !pending.isDue(cutoff))) return;
 
-        // if this is a DM
-        if (!(msgChannelType.isGuild()))
-        {
-            String userId = databaseSource.getTrackedReplyUserId(messageId);
-            User user = userId == null ? null : HidekoBot.getAPI().retrieveUserById(userId).complete();
-            if (user == null)
+            var lookup = retrieveTrackedMessage(id, pending, api);
+            if (lookup == null)
             {
-                // if user is not found, consider it expired
-                // (deleted profile, or blocked the bot)
-                databaseSource.untrackExpiredMessage(messageId);
+                finish.run();
                 return;
             }
-
-            textChannel = user.openPrivateChannel().complete();
-        } else
+            lookup.queue(message -> {
+                try
+                {
+                    message.editMessageComponents(message.getComponentTree().asDisabled())
+                            .queue(ignored -> finish.run(), error -> finish.run());
+                } catch (RuntimeException e)
+                {
+                    LOGGER.warn("Could not disable expired message {} ({})", id, e.getClass().getSimpleName());
+                    finish.run();
+                }
+            }, error -> finish.run());
+            queued = true;
+        } catch (RuntimeException e)
         {
-            String guildId = databaseSource.getQueuedExpiringMessageGuild(messageId);
-            Guild guild = guildId == null ? null : HidekoBot.getAPI().getGuildById(guildId);
-            if (guild == null)
-            {
-                // if guild is not found, consider it expired
-                // (server was deleted or bot was kicked)
-                databaseSource.untrackExpiredMessage(messageId);
-                return;
-            }
-            textChannel = guild.getChannelById(GuildMessageChannel.class, channelId);
-        }
-
-        if (textChannel == null || textChannel.isDetached() || textChannel.isObfuscated())
+            LOGGER.warn("Could not look up expired message {} ({})", id, e.getClass().getSimpleName());
+            finish.run();
+        } finally
         {
-            // if channel is not found, count it as expired
-            // (channel was deleted or bot permissions restricted)
-            databaseSource.untrackExpiredMessage(messageId);
-            return;
+            if (!queued) lease.close();
         }
+    }
 
-        RestAction<Message> retrieveAction = textChannel.retrieveMessageById(messageId);
+    private static RestAction<Message> retrieveTrackedMessage(String id, PendingInteraction pending, JDA api)
+    {
+        if (pending.channelType() == null) return null;
+        ChannelType type = ChannelType.valueOf(pending.channelType());
+        if (!type.isMessage()) return null;
+        if (!type.isGuild())
+        {
+            return pending.userId() == null ? null : api.retrieveUserById(pending.userId())
+                    .flatMap(User::openPrivateChannel).flatMap(channel -> channel.retrieveMessageById(id));
+        }
+        Guild guild = api.getGuildById(pending.guildId());
+        MessageChannel channel = guild == null ? null : guild.getChannelById(GuildMessageChannel.class, pending.channelId());
+        return channel == null || channel.isDetached() || channel.isObfuscated() ? null : channel.retrieveMessageById(id);
+    }
 
-
-        if (Cache.isVerbose()) LOGGER.info("cleaning up: {}", messageId);
-
-        retrieveAction.queue(
-                message -> {
-                    if (message == null)
-                    {
-                        databaseSource.untrackExpiredMessage(messageId);
-                        return;
-                    }
-
-                    message.editMessageComponents(message.getComponentTree().asDisabled()).queue();
-                    databaseSource.untrackExpiredMessage(messageId);
-                },
-
-                error -> databaseSource.untrackExpiredMessage(messageId));
+    private static void finishExpiry(String id, DatabaseSource database, MessageInteractionGuard.Lease lease)
+    {
+        try (lease)
+        {
+            database.untrackExpiredMessage(id);
+        }
     }
 }

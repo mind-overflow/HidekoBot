@@ -16,19 +16,17 @@ import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Failure;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource.UrbanState;
+import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
 import wtf.beatrice.hidekobot.util.SerializationUtil;
 
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 public final class UrbanDictionary
 {
     private static final Logger LOGGER = LoggerFactory.getLogger(UrbanDictionary.class);
-    private static final Set<String> EDITS_IN_PROGRESS = ConcurrentHashMap.newKeySet();
     private static final String EXPIRED = "These Urban Dictionary results have expired. Run the command again.";
 
     private UrbanDictionary() { }
@@ -130,9 +128,10 @@ public final class UrbanDictionary
     static void changePage(ButtonInteractionEvent event, ChangeType direction, DatabaseSource database)
     {
         String id = event.getMessageId();
-        if (!EDITS_IN_PROGRESS.add(id))
+        var lease = MessageInteractionGuard.tryAcquire(id);
+        if (lease == null)
         {
-            replyPrivately(event, "This page is already being updated. Try again in a moment.");
+            replyPrivately(event, MessageInteractionGuard.BUSY);
             return;
         }
 
@@ -170,10 +169,10 @@ public final class UrbanDictionary
                     if (database.setUrbanPage(id, next)) database.resetExpiryTimestamp(id);
                 } finally
                 {
-                    EDITS_IN_PROGRESS.remove(id);
+                    lease.close();
                 }
             }, error -> {
-                EDITS_IN_PROGRESS.remove(id);
+                lease.close();
                 LOGGER.warn("Could not edit Urban Dictionary message {} ({})", id, error.getClass().getSimpleName());
             });
             queued = true;
@@ -183,7 +182,7 @@ public final class UrbanDictionary
             if (!event.isAcknowledged()) replyPrivately(event, EXPIRED);
         } finally
         {
-            if (!queued) EDITS_IN_PROGRESS.remove(id);
+            if (!queued) lease.close();
         }
     }
 

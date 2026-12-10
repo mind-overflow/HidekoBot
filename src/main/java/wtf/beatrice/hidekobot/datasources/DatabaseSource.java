@@ -3,6 +3,7 @@ package wtf.beatrice.hidekobot.datasources;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.ChannelType;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
 
@@ -14,539 +15,250 @@ import java.util.List;
 
 public class DatabaseSource
 {
-
-    private static final org.slf4j.Logger LOGGER = LoggerFactory.getLogger(DatabaseSource.class);
-    private static final String JDBC_URL = "jdbc:sqlite:%path%";
-    private Connection dbConnection = null;
+    private static final Logger LOGGER = LoggerFactory.getLogger(DatabaseSource.class);
+    private static final DateTimeFormatter EXPIRY_FORMAT = DateTimeFormatter.ofPattern(Cache.getExpiryTimestampFormat());
     private final String dbPath;
+    private Connection connection;
 
     public DatabaseSource(String dbPath)
     {
         this.dbPath = dbPath;
     }
 
-    private void logException(SQLException e)
+    public synchronized boolean connect()
     {
-        LOGGER.error("Database Exception", e);
-    }
-
-    public boolean connect()
-    {
-        String url = JDBC_URL.replace("%path%", dbPath);
-
         if (!close()) return false;
-
         try
         {
-            dbConnection = DriverManager.getConnection(url);
+            connection = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
             LOGGER.info("Database connection established!");
             return true;
         } catch (SQLException e)
         {
-            logException(e);
+            LOGGER.error("Database exception", e);
             return false;
         }
-
     }
 
-
-    public boolean close()
+    public synchronized boolean close()
     {
-        if (dbConnection != null)
+        if (connection == null) return true;
+        try
         {
+            connection.close();
+            connection = null;
+            return true;
+        } catch (SQLException e)
+        {
+            LOGGER.error("Database exception", e);
+            return false;
+        }
+    }
+
+    public synchronized boolean initDb()
+    {
+        List<String> schema = List.of("""
+                CREATE TABLE IF NOT EXISTS pending_disabled_messages (
+                    guild_id TEXT NOT NULL, channel_id TEXT NOT NULL,
+                    message_id TEXT NOT NULL, expiry_timestamp TEXT NOT NULL);
+                """, """
+                CREATE TABLE IF NOT EXISTS command_runners (
+                    guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, message_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL, channel_type TEXT NOT NULL);
+                """, """
+                CREATE TABLE IF NOT EXISTS urban_dictionary (
+                    message_id TEXT NOT NULL, page INTEGER NOT NULL, meanings TEXT NOT NULL,
+                    examples TEXT NOT NULL, contributors TEXT NOT NULL, dates TEXT NOT NULL, term TEXT NOT NULL);
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_pending_expiry ON pending_disabled_messages(expiry_timestamp)",
+                "CREATE INDEX IF NOT EXISTS idx_pending_message ON pending_disabled_messages(message_id)",
+                "CREATE INDEX IF NOT EXISTS idx_command_runner_message ON command_runners(message_id)",
+                "CREATE INDEX IF NOT EXISTS idx_urban_message ON urban_dictionary(message_id)");
+        try (Statement statement = connection.createStatement())
+        {
+            for (String sql : schema) statement.execute(sql);
+            return true;
+        } catch (SQLException e)
+        {
+            LOGGER.error("Database exception", e);
+            return false;
+        }
+    }
+
+    public synchronized boolean trackRanCommandReply(Message message, User user)
+    {
+        ChannelType type = message.getChannelType();
+        return write("""
+                INSERT INTO command_runners (guild_id, channel_id, message_id, user_id, channel_type)
+                VALUES (?, ?, ?, ?, ?)
+                """, type.isGuild() ? message.getGuild().getId() : user.getId(), message.getChannel().getId(),
+                message.getId(), user.getId(), type.name());
+    }
+
+    public synchronized boolean queueDisabling(Message message)
+    {
+        return write("""
+                INSERT INTO pending_disabled_messages (guild_id, channel_id, message_id, expiry_timestamp)
+                VALUES (?, ?, ?, ?)
+                """, message.getChannelType().isGuild() ? message.getGuild().getId() : "PRIVATE",
+                message.getChannel().getId(), message.getId(), nextExpiry());
+    }
+
+    public synchronized boolean isUserTrackedFor(String userId, String messageId)
+    {
+        return userId.equals(read("""
+                SELECT r.user_id FROM command_runners r
+                JOIN pending_disabled_messages p ON p.message_id = r.message_id
+                WHERE r.message_id = ? AND r.user_id = ? AND p.expiry_timestamp > ?
+                """, row -> row.next() ? row.getString(1) : null,
+                messageId, userId, EXPIRY_FORMAT.format(LocalDateTime.now())));
+    }
+
+    public synchronized List<String> getDueMessageIds(LocalDateTime cutoff, int limit)
+    {
+        var result = read("""
+                SELECT message_id FROM pending_disabled_messages
+                WHERE expiry_timestamp <= ? ORDER BY expiry_timestamp LIMIT ?
+                """, rows -> {
+            var ids = new ArrayList<String>();
+            while (rows.next()) ids.add(rows.getString("message_id"));
+            return ids;
+        }, EXPIRY_FORMAT.format(cutoff), limit);
+        return result == null ? List.of() : result;
+    }
+
+    public synchronized PendingInteraction getPendingInteraction(String messageId)
+    {
+        return read("""
+                SELECT p.guild_id, p.channel_id, p.expiry_timestamp, r.user_id, r.channel_type
+                FROM pending_disabled_messages p LEFT JOIN command_runners r ON r.message_id = p.message_id
+                WHERE p.message_id = ?
+                """, row -> row.next() ? new PendingInteraction(row.getString("guild_id"), row.getString("channel_id"),
+                row.getString("user_id"), row.getString("channel_type"), row.getString("expiry_timestamp")) : null, messageId);
+    }
+
+    public synchronized boolean untrackExpiredMessage(String messageId)
+    {
+        if (connection == null) return false;
+        try
+        {
+            connection.setAutoCommit(false);
             try
             {
-                if (!dbConnection.isClosed())
-                {
-                    dbConnection.close();
-                }
+                executeWrite("DELETE FROM pending_disabled_messages WHERE message_id = ?", messageId);
+                executeWrite("DELETE FROM command_runners WHERE message_id = ?", messageId);
+                executeWrite("DELETE FROM urban_dictionary WHERE message_id = ?", messageId);
+                connection.commit();
             } catch (SQLException e)
             {
-                logException(e);
-                return false;
-            }
-
-            dbConnection = null;
-        }
-
-        return true;
-    }
-
-    /*
-     * DB STRUCTURE
-     * TABLE 1: pending_disabled_messages
-     * ----------------------------------------------------------------------------------
-     * | guild_id      | channel_id         | message_id       | expiry_timestamp       |
-     * ----------------------------------------------------------------------------------
-     * |39402849302   | 39402849302        | 39402849302      | 2022-11-20 22:45:53:300 |
-     * ---------------------------------------------------------------------------------
-     *
-     *
-     * TABLE 2: command_runners
-     * --------------------------------------------------------------------------------------------
-     * | guild_id      | channel_id         | message_id       | user_id        | channel_type    |
-     * --------------------------------------------------------------------------------------------
-     * | 39402849302   | 39402849302        | 39402849302      | 39402849302    | PRIVATE         |
-     * --------------------------------------------------------------------------------------------
-     *
-     * TABLE 3: urban_dictionary
-     * -----------------------------------------------------------------------------------------------------
-     * | message_id    | page      | meanings    | examples    | contributors      | dates      | term     |
-     * -----------------------------------------------------------------------------------------------------
-     * | 39402849302   | 0         | base64      | base64      | base64            | base64     | miku     |
-     * -----------------------------------------------------------------------------------------------------
-     */
-
-    //todo: javadocs
-    public boolean initDb()
-    {
-        List<String> newTables = new ArrayList<>();
-
-        newTables.add("""
-                CREATE TABLE IF NOT EXISTS pending_disabled_messages (
-                guild_id TEXT NOT NULL,
-                channel_id TEXT NOT NULL,
-                message_id TEXT NOT NULL,
-                expiry_timestamp TEXT NOT NULL);
-                """);
-
-        newTables.add("""
-                CREATE TABLE IF NOT EXISTS command_runners (
-                guild_id TEXT NOT NULL,
-                channel_id TEXT NOT NULL,
-                message_id TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                channel_type TEXT NOT NULL);
-                """);
-
-        newTables.add("""
-                CREATE TABLE IF NOT EXISTS urban_dictionary (
-                message_id TEXT NOT NULL,
-                page INTEGER NOT NULL,
-                meanings TEXT NOT NULL,
-                examples TEXT NOT NULL,
-                contributors TEXT NOT NULL,
-                dates TEXT NOT NULL,
-                term TEXT NOT NULL
-                );
-                """);
-
-        for (String sql : newTables)
-        {
-            try (Statement stmt = dbConnection.createStatement())
+                connection.rollback();
+                throw e;
+            } finally
             {
-                // execute the statement
-                stmt.execute(sql);
-            } catch (SQLException e)
-            {
-                logException(e);
-                return false;
+                connection.setAutoCommit(true);
             }
-        }
-
-        return true;
-    }
-
-    public boolean trackRanCommandReply(Message message, User user)
-    {
-        String userId = user.getId();
-        String guildId;
-
-        ChannelType channelType = message.getChannelType();
-        if (!(channelType.isGuild()))
-        {
-            guildId = userId;
-        } else
-        {
-            guildId = message.getGuild().getId();
-        }
-
-        String channelId = message.getChannel().getId();
-        String messageId = message.getId();
-
-
-        String query = """
-                INSERT INTO command_runners
-                (guild_id, channel_id, message_id, user_id, channel_type) VALUES
-                 (?, ?, ?, ?, ?);
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, guildId);
-            preparedStatement.setString(2, channelId);
-            preparedStatement.setString(3, messageId);
-            preparedStatement.setString(4, userId);
-            preparedStatement.setString(5, channelType.name());
-
-            preparedStatement.executeUpdate();
-
             return true;
         } catch (SQLException e)
         {
-            logException(e);
-        }
-
-        return false;
-    }
-
-    public boolean isUserTrackedFor(String userId, String messageId)
-    {
-        String trackedUserId = getTrackedReplyUserId(messageId);
-        if (trackedUserId == null) return false;
-        return userId.equals(trackedUserId);
-    }
-
-    public ChannelType getTrackedMessageChannelType(String messageId)
-    {
-        String query = """
-                SELECT channel_type
-                FROM command_runners
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                String channelTypeName = resultSet.getString("channel_type");
-                return ChannelType.valueOf(channelTypeName);
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-
-    }
-
-    public String getTrackedReplyUserId(String messageId)
-    {
-        String query = """
-                SELECT user_id
-                FROM command_runners
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("user_id");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-    }
-
-    public boolean queueDisabling(Message message)
-    {
-        String messageId = message.getId();
-        String channelId = message.getChannel().getId();
-        String guildId;
-
-        ChannelType channelType = message.getChannelType();
-        if (!(channelType.isGuild()))
-        {
-            guildId = "PRIVATE";
-        } else
-        {
-            guildId = message.getGuild().getId();
-        }
-
-        LocalDateTime expiryTime = LocalDateTime.now().plusSeconds(Cache.getExpiryTimeSeconds());
-
-        DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern(Cache.getExpiryTimestampFormat());
-        String expiryTimeFormatted = dateTimeFormatter.format(expiryTime);
-
-        String query = """
-                INSERT INTO pending_disabled_messages
-                (guild_id, channel_id, message_id, expiry_timestamp) VALUES
-                 (?, ?, ?, ?);
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, guildId);
-            preparedStatement.setString(2, channelId);
-            preparedStatement.setString(3, messageId);
-            preparedStatement.setString(4, expiryTimeFormatted);
-
-            preparedStatement.executeUpdate();
-
-            return true;
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return false;
-    }
-
-    public List<String> getQueuedExpiringMessages()
-    {
-        List<String> messages = new ArrayList<>();
-
-        String query = """
-                SELECT message_id
-                FROM pending_disabled_messages;
-                """;
-
-        try (Statement statement = dbConnection.createStatement())
-        {
-            ResultSet resultSet = statement.executeQuery(query);
-            if (resultSet.isClosed()) return messages;
-            while (resultSet.next())
-            {
-                messages.add(resultSet.getString("message_id"));
-            }
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return messages;
-    }
-
-    public boolean untrackExpiredMessage(String messageId)
-    {
-        String query = "DELETE FROM pending_disabled_messages WHERE message_id = ?;";
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            preparedStatement.execute();
-        } catch (SQLException e)
-        {
-            logException(e);
+            LOGGER.error("Database exception", e);
             return false;
         }
-
-        query = "DELETE FROM command_runners WHERE message_id = ?;";
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            preparedStatement.execute();
-        } catch (SQLException e)
-        {
-            logException(e);
-            return false;
-        }
-
-        query = "DELETE FROM urban_dictionary WHERE message_id = ?;";
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            preparedStatement.execute();
-        } catch (SQLException e)
-        {
-            logException(e);
-            return false;
-        }
-
-        return true;
     }
 
-    public String getQueuedExpiringMessageExpiryDate(String messageId)
+    public synchronized boolean trackUrban(String meanings, String examples, String contributors, String dates,
+                                           Message message, String term)
     {
-        String query = """
-                SELECT expiry_timestamp
-                FROM pending_disabled_messages
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("expiry_timestamp");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
+        return write("""
+                INSERT INTO urban_dictionary (message_id, page, meanings, examples, contributors, dates, term)
+                VALUES (?, 0, ?, ?, ?, ?, ?)
+                """, message.getId(), meanings, examples, contributors, dates, term);
     }
 
-    public String getQueuedExpiringMessageChannel(String messageId)
+    public synchronized UrbanState getUrbanState(String messageId)
     {
-        String query = """
-                SELECT channel_id
-                FROM pending_disabled_messages
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("channel_id");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-    }
-
-    public String getQueuedExpiringMessageGuild(String messageId)
-    {
-        String query = """
-                SELECT guild_id
-                FROM pending_disabled_messages
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, messageId);
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.isClosed()) return null;
-            while (resultSet.next())
-            {
-                return resultSet.getString("guild_id");
-            }
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return null;
-    }
-
-    public boolean trackUrban(String meanings, String examples,
-                              String contributors, String dates,
-                              Message message, String term)
-    {
-
-        String query = """
-                INSERT INTO urban_dictionary
-                (message_id, page, meanings, examples, contributors, dates, term) VALUES
-                 (?, ?, ?, ?, ?, ?, ?);
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, message.getId());
-            preparedStatement.setInt(2, 0);
-            preparedStatement.setString(3, meanings);
-            preparedStatement.setString(4, examples);
-            preparedStatement.setString(5, contributors);
-            preparedStatement.setString(6, dates);
-            preparedStatement.setString(7, term);
-
-            preparedStatement.executeUpdate();
-
-            return true;
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return false;
-    }
-
-    public UrbanState getUrbanState(String messageId)
-    {
-        String query = """
+        return read("""
                 SELECT r.user_id, d.page, d.term, d.meanings, d.examples, d.contributors, d.dates
-                FROM urban_dictionary d
-                JOIN command_runners r ON r.message_id = d.message_id
+                FROM urban_dictionary d JOIN command_runners r ON r.message_id = d.message_id
                 JOIN pending_disabled_messages p ON p.message_id = d.message_id
-                WHERE d.message_id = ?;
-                """;
-        try (PreparedStatement statement = dbConnection.prepareStatement(query))
+                WHERE d.message_id = ? AND p.expiry_timestamp > ?
+                """, row -> row.next() ? new UrbanState(row.getString("user_id"), row.getInt("page"), row.getString("term"),
+                row.getString("meanings"), row.getString("examples"), row.getString("contributors"), row.getString("dates")) : null,
+                messageId, EXPIRY_FORMAT.format(LocalDateTime.now()));
+    }
+
+    public synchronized boolean setUrbanPage(String messageId, int page)
+    {
+        return write("UPDATE urban_dictionary SET page = ? WHERE message_id = ?", page, messageId);
+    }
+
+    public synchronized boolean resetExpiryTimestamp(String messageId)
+    {
+        return write("UPDATE pending_disabled_messages SET expiry_timestamp = ? WHERE message_id = ?", nextExpiry(), messageId);
+    }
+
+    private static String nextExpiry()
+    {
+        return EXPIRY_FORMAT.format(LocalDateTime.now().plusSeconds(Cache.getExpiryTimeSeconds()));
+    }
+
+    private <T> T read(String query, RowReader<T> reader, Object... args)
+    {
+        if (connection == null) return null;
+        try (PreparedStatement statement = connection.prepareStatement(query))
         {
-            statement.setString(1, messageId);
-            try (ResultSet row = statement.executeQuery())
+            bind(statement, args);
+            try (ResultSet rows = statement.executeQuery())
             {
-                if (!row.next()) return null;
-                return new UrbanState(row.getString("user_id"), row.getInt("page"), row.getString("term"),
-                        row.getString("meanings"), row.getString("examples"), row.getString("contributors"), row.getString("dates"));
+                return reader.read(rows);
             }
         } catch (SQLException e)
         {
-            logException(e);
+            LOGGER.error("Database exception", e);
             return null;
+        }
+    }
+
+    private boolean write(String sql, Object... args)
+    {
+        if (connection == null) return false;
+        try
+        {
+            return executeWrite(sql, args) > 0;
+        } catch (SQLException e)
+        {
+            LOGGER.error("Database exception", e);
+            return false;
+        }
+    }
+
+    private int executeWrite(String sql, Object... args) throws SQLException
+    {
+        try (PreparedStatement statement = connection.prepareStatement(sql))
+        {
+            bind(statement, args);
+            return statement.executeUpdate();
+        }
+    }
+
+    private static void bind(PreparedStatement statement, Object[] args) throws SQLException
+    {
+        for (int i = 0; i < args.length; i++) statement.setObject(i + 1, args[i]);
+    }
+
+    @FunctionalInterface
+    private interface RowReader<T>
+    {
+        T read(ResultSet rows) throws SQLException;
+    }
+
+    public record PendingInteraction(String guildId, String channelId, String userId, String channelType, String expiry)
+    {
+        public boolean isDue(LocalDateTime cutoff)
+        {
+            return expiry.compareTo(EXPIRY_FORMAT.format(cutoff)) <= 0;
         }
     }
 
     public record UrbanState(String ownerId, int page, String term, String meanings, String examples,
                              String contributors, String dates) { }
-
-    public boolean setUrbanPage(String messageId, int page)
-    {
-        String query = """
-                UPDATE urban_dictionary
-                SET page = ? 
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setInt(1, page);
-            preparedStatement.setString(2, messageId);
-            return preparedStatement.executeUpdate() == 1;
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return false;
-    }
-
-    public boolean resetExpiryTimestamp(String messageId)
-    {
-        LocalDateTime expiryTime = LocalDateTime.now().plusSeconds(Cache.getExpiryTimeSeconds());
-
-        DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern(Cache.getExpiryTimestampFormat());
-        String expiryTimeFormatted = dateTimeFormatter.format(expiryTime);
-
-        String query = """
-                UPDATE pending_disabled_messages
-                SET expiry_timestamp = ? 
-                WHERE message_id = ?;
-                """;
-
-        try (PreparedStatement preparedStatement = dbConnection.prepareStatement(query))
-        {
-            preparedStatement.setString(1, expiryTimeFormatted);
-            preparedStatement.setString(2, messageId);
-            preparedStatement.executeUpdate();
-
-            return true;
-
-        } catch (SQLException e)
-        {
-            logException(e);
-        }
-
-        return false;
-    }
-
-
 }

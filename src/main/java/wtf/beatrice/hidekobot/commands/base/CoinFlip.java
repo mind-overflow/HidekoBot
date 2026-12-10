@@ -6,12 +6,15 @@ import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
+import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
 import wtf.beatrice.hidekobot.util.RandomUtil;
 
 public class CoinFlip
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger(CoinFlip.class);
 
     private CoinFlip()
     {
@@ -42,23 +45,50 @@ public class CoinFlip
 
     public static void buttonReFlip(ButtonInteractionEvent event)
     {
-        // check if the user interacting is the same one who ran the command
-        if (!(Cache.getDatabaseSource().isUserTrackedFor(event.getUser().getId(), event.getMessageId())))
+        String id = event.getMessageId();
+        var lease = MessageInteractionGuard.tryAcquire(id);
+        if (lease == null)
         {
-            event.reply("❌ You did not run this command!").setEphemeral(true).queue();
+            event.reply(MessageInteractionGuard.BUSY).setEphemeral(true).queue();
             return;
         }
 
-        // Send the new flip only after the interaction has disabled the old button.
-        event.editComponents(event.getMessage().getComponentTree().asDisabled()).queue(hook ->
-                hook.sendMessage(genRandom())
-                        .addComponents(ActionRow.of(getReflipButton()))
-                        .queue(message -> trackAndRestrict(message, event.getUser())));
+        var database = Cache.getDatabaseSource();
+        boolean queued = false;
+        try
+        {
+            if (!database.isUserTrackedFor(event.getUser().getId(), id))
+            {
+                event.reply("❌ This flip is no longer available to you!").setEphemeral(true).queue();
+                return;
+            }
+            // Consume the old control after Discord disabled it and before publishing the next flip.
+            event.editComponents(event.getMessage().getComponentTree().asDisabled()).queue(hook -> {
+                try (lease)
+                {
+                    if (database.untrackExpiredMessage(id))
+                    {
+                        hook.sendMessage(genRandom()).addComponents(ActionRow.of(getReflipButton()))
+                                .queue(message -> trackAndRestrict(message, event.getUser()));
+                    } else
+                    {
+                        hook.sendMessage("I couldn't continue this flip. Run the command again.").setEphemeral(true).queue();
+                    }
+                }
+            }, error -> {
+                lease.close();
+                LOGGER.warn("Could not disable the old coin flip {} ({})", id, error.getClass().getSimpleName());
+            });
+            queued = true;
+        } finally
+        {
+            if (!queued) lease.close();
+        }
     }
 
     public static void trackAndRestrict(Message replyMessage, User user)
     {
-        Cache.getDatabaseSource().queueDisabling(replyMessage);
         Cache.getDatabaseSource().trackRanCommandReply(replyMessage, user);
+        Cache.getDatabaseSource().queueDisabling(replyMessage);
     }
 }
