@@ -61,27 +61,20 @@ public class SayCommand implements MessageCommand
     public void runCommand(MessageReceivedEvent event, String label, String[] args)
     {
 
-        String messageContent;
-        if (args.length != 0 && !args[0].isEmpty())
+        String denied = Say.check(event.getMember(), event.getChannel());
+        if (denied != null)
         {
-            messageContent = args[0];
-        } else
-        {
-            event.getMessage().reply("\uD83D\uDE20 Hey, you have to tell me what to say!")
-                    .queue();
+            event.getMessage().reply(denied).queue();
             return;
         }
-
-        event.getChannel().sendMessage(messageContent).queue();
-
-        if (event.getChannel() instanceof TextChannel)
+        if (args.length == 0 || args[0].isBlank() || args[0].length() > 2000)
         {
-            event.getMessage().delete().queue(response -> {
-                // nothing to do with the response
-            }, error -> {
-                // ignore the error if we couldn't delete it, we were probably missing permissions
-                // without this block it would print a stack trace in console
-            });
+            event.getMessage().reply("Enter a message between 1 and 2000 characters.").queue();
+            return;
         }
+        event.getChannel().sendMessage(args[0]).setAllowedMentions(List.of()).queue(message -> {
+            if (event.getChannel() instanceof TextChannel)
+                event.getMessage().delete().queue(ignored -> { }, error -> { });
+        }, error -> event.getMessage().reply("I couldn't send that message.").queue());
     }
 }

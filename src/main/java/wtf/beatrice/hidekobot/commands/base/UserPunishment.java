@@ -1,279 +1,207 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
-import net.dv8tion.jda.api.entities.IMentionable;
-import net.dv8tion.jda.api.entities.Mentions;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.User;
-import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
+import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
+import net.dv8tion.jda.api.requests.ErrorResponse;
 import net.dv8tion.jda.api.requests.restaction.AuditableRestAction;
-import org.apache.commons.lang3.ArrayUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
-import wtf.beatrice.hidekobot.HidekoBot;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
 import wtf.beatrice.hidekobot.util.FormatUtil;
 
 import java.time.Duration;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import java.util.Arrays;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
-public class UserPunishment
+public final class UserPunishment
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger(UserPunishment.class);
+    private static final Duration MAX_TIMEOUT = Duration.ofDays(28);
+    private static final Duration MIN_TIMEOUT = Duration.ofSeconds(30);
+    private static final Pattern USER_MENTION = Pattern.compile("<@!?(\\d+)>");
 
-    private UserPunishment()
+    private UserPunishment() { }
+
+    public static void handle(SlashCommandInteractionEvent event, PunishmentType type)
     {
-        throw new IllegalStateException("Utility class");
-    }
+        String denied = ModerationPolicy.check(event.getMember(), event.getChannel(), type.permission, type.permission);
+        if (denied != null)
+        {
+            event.reply(denied).setEphemeral(true).queue();
+            return;
+        }
+        User target;
+        try
+        {
+            target = event.getOption("target", OptionMapping::getAsUser);
+        } catch (IllegalStateException e)
+        {
+            // Old Discord command schemas may still expose a mentionable option during propagation.
+            target = null;
+        }
+        if (target == null)
+        {
+            event.reply("Choose a user to moderate.").setEphemeral(true).queue();
+            return;
+        }
 
-    private static final Duration maxTimeoutDuration = Duration.of(28, ChronoUnit.DAYS);
-    private static final Duration minTimeoutDuration = Duration.of(30, ChronoUnit.SECONDS);
-
-    public static void handle(SlashCommandInteractionEvent event, PunishmentType punishmentType)
-    {
-        // this might take a sec
         event.deferReply().queue();
-
-        User targetUser = null;
-
-        OptionMapping targetUserArg = event.getOption("target");
-        if (targetUserArg != null)
-        {
-            targetUser = targetUserArg.getAsUser();
-        }
-
-        List<IMentionable> mentions = null;
-        if (targetUser != null) mentions = new ArrayList<>(Collections.singletonList(targetUser));
-
-        String reason = null;
-        OptionMapping reasonArg = event.getOption("reason");
-        if (reasonArg != null)
-        {
-            reason = reasonArg.getAsString();
-        }
-
-        String timeDiff = null;
-        OptionMapping timeDiffArg = event.getOption("duration");
-        if (timeDiffArg != null)
-        {
-            timeDiff = timeDiffArg.getAsString();
-        }
-
-        // todo: the following code is not great, because we are making an array and then
-        // we are also recreating the string later in code. this is useless and a bit hacked on,
-        // but works for now. this happened because the function was NOT written with slash commands
-        // in mind, but with message commands, that send every word as a separate argument.
-        // we should probably rework the it so that it works better in both scenarios.
-        String[] reasonSplit = null;
-        // generate the arguments array by splitting the string
-        if (reason != null) reasonSplit = reason.split("\\s+");
-        //prepend timediff at index 0
-        if (timeDiff != null) reasonSplit = ArrayUtils.insert(0, reasonSplit, timeDiff);
-        // in message-commands, the first arg would contain the user mention. since we have no one mentioned here,
-        // because it's in its own argument, we just prepend an empty string. note that this makes relying on the
-        // first argument BAD, because it is no longer ensured that it contains the user mention.
-        if (timeDiff != null) reasonSplit = ArrayUtils.insert(0, reasonSplit, "");
-
-        MessageResponse response = getResponse(event.getUser(),
-                punishmentType,
-                event.getChannel(),
-                mentions,
-                reasonSplit);
-
-        if (response.embed() != null)
-            event.getHook().editOriginalEmbeds(response.embed()).queue();
-        else if (response.content() != null)
-            event.getHook().editOriginal(response.content()).queue();
+        Arguments arguments = new Arguments(event.getOption("duration", OptionMapping::getAsString),
+                event.getOption("reason", OptionMapping::getAsString));
+        MessageResponse response = execute(event.getMember(), target, type, arguments);
+        if (response.embed() != null) event.getHook().editOriginalEmbeds(response.embed()).queue();
+        else event.getHook().editOriginal(response.content()).queue();
     }
 
-    public static void handle(MessageReceivedEvent event, String[] args, PunishmentType punishmentType)
+    public static void handle(MessageReceivedEvent event, String[] args, PunishmentType type)
     {
-        Mentions msgMentions = event.getMessage().getMentions();
-        List<IMentionable> mentions = msgMentions.getMentions();
-
-        MessageResponse response = getResponse(event.getAuthor(),
-                punishmentType,
-                event.getChannel(),
-                mentions,
-                args);
-
-        if (response.embed() != null)
-            event.getMessage().replyEmbeds(response.embed()).queue();
-        else if (response.content() != null)
-            event.getMessage().reply(response.content()).queue();
+        String denied = ModerationPolicy.check(event.getMember(), event.getChannel(), type.permission, type.permission);
+        if (denied != null)
+        {
+            event.getMessage().reply(denied).queue();
+            return;
+        }
+        String targetId = mentionId(args);
+        User target = event.getMessage().getMentions().getUsers().stream()
+                .filter(user -> user.getId().equals(targetId)).findFirst().orElse(null);
+        if (target == null)
+        {
+            event.getMessage().reply("Mention the user you want to moderate as the first argument.").queue();
+            return;
+        }
+        MessageResponse response = execute(event.getMember(), target, type, Arguments.fromPrefix(type, args));
+        if (response.embed() != null) event.getMessage().replyEmbeds(response.embed()).queue();
+        else event.getMessage().reply(response.content()).queue();
     }
 
-    public static MessageResponse getResponse(User author,
-                                              PunishmentType punishmentType,
-                                              MessageChannelUnion channel,
-                                              List<IMentionable> mentions,
-                                              String[] args)
+    static String mentionId(String[] args)
     {
-        String punishmentTypeName = punishmentType.name().toLowerCase();
+        if (args.length == 0) return null;
+        var match = USER_MENTION.matcher(args[0]);
+        return match.matches() ? match.group(1) : null;
+    }
 
-
-        if (!(channel instanceof TextChannel))
+    record Arguments(String duration, String reason)
+    {
+        Arguments
         {
-            // todo nicer looking with emojis
-            return new MessageResponse("Sorry! I can't " + punishmentTypeName + " people in DMs.", null);
+            reason = reason == null ? "" : reason.strip();
         }
 
-        if (mentions == null || mentions.isEmpty())
+        static Arguments fromPrefix(PunishmentType type, String[] args)
         {
-            // todo nicer looking with emojis
-            return new MessageResponse("You have to tell me who to " + punishmentTypeName + "!", null);
+            boolean timeout = type == PunishmentType.TIMEOUT;
+            int reasonIndex = timeout ? 2 : 1;
+            return new Arguments(timeout && args.length > 1 ? args[1] : null,
+                    args.length > reasonIndex ? String.join(" ", Arrays.copyOfRange(args, reasonIndex, args.length)) : "");
         }
+    }
 
-        String mentionedId = mentions.get(0).getId();
-        User mentioned = null;
+    static Duration timeoutDuration(String value)
+    {
+        Duration duration = FormatUtil.parseDuration(value);
+        return duration != null && duration.compareTo(MIN_TIMEOUT) >= 0 && duration.compareTo(MAX_TIMEOUT) <= 0
+                ? duration : null;
+    }
 
+    private static MessageResponse execute(Member actor, User target, PunishmentType type, Arguments arguments)
+    {
+        Guild guild = actor.getGuild();
+        Duration duration = type == PunishmentType.TIMEOUT ? timeoutDuration(arguments.duration()) : null;
+        if (type == PunishmentType.TIMEOUT && duration == null)
+            return error("Specify a timeout between 30 seconds and 28 days (for example `10m`).");
+
+        String actionName = type.name().toLowerCase(Locale.ROOT);
         try
         {
-            mentioned = HidekoBot.getAPI().retrieveUserById(mentionedId).complete();
-        } catch (RuntimeException ignored)
-        {
-            // todo nicer looking with emojis
-            return new MessageResponse("I can't " + punishmentTypeName + " that user!", null);
-        }
-
-        StringBuilder reasonBuilder = new StringBuilder();
-        String reason = "";
-
-        // some commands require an additional parameter before the reason, so in that case, we should start at 2.
-        int startingPoint = punishmentType == PunishmentType.TIMEOUT ? 2 : 1;
-
-        if (args != null && args.length > startingPoint)
-        {
-            for (int i = startingPoint; i < args.length; i++)
+            Member targetMember = findMember(guild, target);
+            if (targetMember != null)
             {
-                String arg = args[i];
-                reasonBuilder.append(arg);
-
-                if (i + 1 != arg.length())
-                    reasonBuilder.append(" "); // separate args with a space except on last iteration.
+                String denied = ModerationPolicy.checkTarget(actor, targetMember, type == PunishmentType.TIMEOUT);
+                if (denied != null) return error(denied);
+            } else if (type != PunishmentType.BAN)
+            {
+                return error("That user is not a member of this server.");
             }
 
-            reason = reasonBuilder.toString();
-        }
-
-        if (mentioned == null)
-        {
-            // todo nicer looking with emojis
-            return new MessageResponse("I can't " + punishmentTypeName + " that user!", null);
-        }
-
-        Guild guild = ((TextChannel) channel).getGuild();
-        Duration duration = null;
-
-        AuditableRestAction<Void> punishmentAction = null;
-        boolean impossible = false;
-
-        try
-        {
-            switch (punishmentType)
+            AuditableRestAction<Void> action = switch (type)
             {
-                case BAN -> punishmentAction = guild.ban(mentioned, 0, TimeUnit.SECONDS);
-                case KICK -> punishmentAction = guild.kick(mentioned);
-                case TIMEOUT ->
-                {
-                    if (args != null)
-                    {
-                        String durationStr = args[1];
-                        duration = FormatUtil.parseDuration(durationStr);
-                    }
-
-                    boolean isDurationValid = true;
-
-                    if (duration == null) isDurationValid = false;
-                    else
-                    {
-                        if (duration.compareTo(maxTimeoutDuration) > 0) isDurationValid = false;
-                        if (minTimeoutDuration.compareTo(duration) > 0) isDurationValid = false;
-                    }
-
-                    if (duration == null || !isDurationValid)
-                    {
-                        // todo nicer looking with emojis
-                        return new MessageResponse("Sorry, but the specified duration is invalid!", null);
-                    }
-
-                    punishmentAction = guild.timeoutFor(mentioned, duration);
-                }
-            }
-        } catch (RuntimeException ignored)
+                case BAN -> guild.ban(target, 0, TimeUnit.SECONDS);
+                case KICK -> guild.kick(targetMember);
+                case TIMEOUT -> guild.timeoutFor(targetMember, duration);
+            };
+            if (!arguments.reason().isEmpty())
+                action.reason(limit("[" + actor.getUser().getAsTag() + "] " + arguments.reason(), 512));
+            action.complete();
+        } catch (RuntimeException e)
         {
-            impossible = true;
+            LOGGER.warn("Could not {} user {} in guild {} ({})", actionName, target.getId(), guild.getId(),
+                    e.getClass().getSimpleName());
+            return error("Sorry, I couldn't " + actionName + " that user!");
         }
 
-        if (punishmentAction == null)
-            impossible = true;
+        User author = actor.getUser();
+        EmbedBuilder embed = new EmbedBuilder().setAuthor(author.getAsTag(), null, author.getAvatarUrl())
+                .setColor(Cache.getBotColor()).setTitle("User " + type.pastTense)
+                .addField("User", target.getAsMention(), false).addField("By", author.getAsMention(), false);
+        if (duration != null) embed.addField("Duration", FormatUtil.getNiceDuration(duration), false);
+        embed.addField("Reason", arguments.reason().isEmpty() ? "*No reason specified*" : limit(arguments.reason(), 1024), false);
+        return new MessageResponse(null, embed.build());
+    }
 
-        if (impossible)
-        {
-            // todo nicer looking with emojis
-            return new MessageResponse("Sorry, I couldn't " + punishmentTypeName + " " + mentioned.getAsMention() + "!",
-                    null);
-        }
-
-        if (!reason.isEmpty() && !reasonBuilder.isEmpty())
-            punishmentAction.reason("[" + author.getAsTag() + "] " + reason);
-
+    private static Member findMember(Guild guild, User target)
+    {
         try
         {
-            punishmentAction.complete();
-        } catch (RuntimeException ignored)
+            return guild.retrieveMember(target).complete();
+        } catch (ErrorResponseException e)
         {
-            // todo nicer looking with emojis
-            return new MessageResponse("Sorry, I couldn't " + punishmentTypeName + " " + mentioned.getAsMention() + "!",
-                    null);
+            if (e.getErrorResponse() == ErrorResponse.UNKNOWN_MEMBER) return null;
+            throw e;
         }
+    }
 
-        EmbedBuilder embedBuilder = new EmbedBuilder();
+    private static MessageResponse error(String message)
+    {
+        return new MessageResponse(message, null);
+    }
 
-        embedBuilder.setAuthor(author.getAsTag(), null, author.getAvatarUrl());
-        embedBuilder.setColor(Cache.getBotColor());
-        embedBuilder.setTitle("User " + punishmentType.getPastTense());
-
-        embedBuilder.addField("\uD83D\uDC64 User", mentioned.getAsMention(), false);
-        embedBuilder.addField("✂️ By", author.getAsMention(), false);
-        if (duration != null)
-            embedBuilder.addField("⏱️ Duration", FormatUtil.getNiceDuration(duration), false);
-
-        if (reason.isEmpty())
-            reason = "*No reason specified*";
-
-        embedBuilder.addField("\uD83D\uDCD6 Reason", reason, false);
-
-
-        return new MessageResponse(null, embedBuilder.build());
-
+    private static String limit(String value, int maxLength)
+    {
+        if (value.length() <= maxLength) return value;
+        int end = maxLength - 1;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
+        return value.substring(0, end) + "…";
     }
 
     public enum PunishmentType
     {
-        KICK("kicked"),
-        BAN("banned"),
-        TIMEOUT("timed out"),
-
-        ;
+        KICK("kicked", Permission.KICK_MEMBERS),
+        BAN("banned", Permission.BAN_MEMBERS),
+        TIMEOUT("timed out", Permission.MODERATE_MEMBERS);
 
         private final String pastTense;
+        private final Permission permission;
 
-        PunishmentType(String pastTense)
+        PunishmentType(String pastTense, Permission permission)
         {
             this.pastTense = pastTense;
+            this.permission = permission;
         }
 
-        public String getPastTense()
+        public Permission permission()
         {
-            return pastTense;
+            return permission;
         }
-
     }
 }

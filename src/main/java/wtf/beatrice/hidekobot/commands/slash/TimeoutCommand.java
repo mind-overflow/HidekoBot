@@ -1,14 +1,15 @@
 package wtf.beatrice.hidekobot.commands.slash;
 
-import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
-import net.dv8tion.jda.api.interactions.commands.DefaultMemberPermissions;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.jetbrains.annotations.NotNull;
+import wtf.beatrice.hidekobot.commands.base.ModerationPolicy;
 import wtf.beatrice.hidekobot.commands.base.UserPunishment;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
+
+import static wtf.beatrice.hidekobot.commands.base.UserPunishment.PunishmentType.TIMEOUT;
 
 public class TimeoutCommand extends SlashCommandImpl
 {
@@ -16,8 +17,8 @@ public class TimeoutCommand extends SlashCommandImpl
     public CommandData getSlashCommandData()
     {
 
-        return Commands.slash("timeout", "Timeout someone in the guild.")
-                .addOption(OptionType.MENTIONABLE, "target",
+        return ModerationPolicy.restrict(Commands.slash("timeout", "Timeout someone in the guild.")
+                .addOption(OptionType.USER, "target",
                         "The member user to time out.",
                         true,
                         false)
@@ -27,14 +28,12 @@ public class TimeoutCommand extends SlashCommandImpl
                         false)
                 .addOption(OptionType.STRING, "reason",
                         "The reason for the punishment.",
-                        false,
-                        false)
-                .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MODERATE_MEMBERS));
+                        false), TIMEOUT.permission());
     }
 
     @Override
     public void runSlashCommand(@NotNull SlashCommandInteractionEvent event)
     {
-        UserPunishment.handle(event, UserPunishment.PunishmentType.TIMEOUT);
+        UserPunishment.handle(event, TIMEOUT);
     }
 }

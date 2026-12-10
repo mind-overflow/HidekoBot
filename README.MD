@@ -20,27 +20,23 @@ Where `HidekoBot.jar` is the executable archive and `[additional parameters]` ar
 make the bot change its behavior.
   
 Additionally available parameters are:
-  - **verbose**: log every message that the bot receives, plus additional debugging messages. Very spammy and performance heavy.
-  - **refresh**: force refresh the slash commands. This is useful in case there was a simple update to a command that did not drastically change it, so no changes are found at bootup (eg: fixing a typo in the command description).
+  - **verbose**: log server message IDs and additional diagnostic information. It does not log DM events, message bodies, or attachment URLs.
+  - **refresh**: force a global slash-command sync. Normally all command definitions are compared with Discord at startup.
 
 *Note: Java 21 or later is required.*
   
 ## Initial setup  
   
-Run the startup command once. The bot will generate a `config.yml` file in your current directory (`$PWD` on GNU/Linux).  
-  
-Edit the configuration file and set all values according to your needs.  
-  
-Save the file and start the bot again. If there are no issues, everything will load and it will print an
-invite-link in your console. Click on the link to add your bot to any server with the correct permissions
-already set-up. The bot supports both slash commands and message commands, with prefix `hideko`. Most
-commands support both systems, but some of them are limited in one way or another.  
-  
-The bot currently supports SQLite as a database backend. A database file will be created after the first boot
-in your current directory. Do not delete the database file to avoid corruption and unpredictable
-behavior.
+The first run creates `config.yml` in the current directory and exits successfully. Set `bot-token` and run the bot again. Set `bot-owner-id` only if you want to enable owner-only `/die`; `heartbeat-link` and `random-org-api-key` are optional. Missing keys take defaults without rewriting an existing file. Invalid configuration or an unusable SQLite database causes a nonzero exit. Never commit your token or live config.
+
+When ready, the bot prints an invite link that requests only the permissions it uses, not Administrator. If an existing installation was granted Administrator, remove it manually from the bot's role. Slash commands and the `hideko`/`hde` prefixes are supported; enable the privileged **Message Content Intent** in the Discord Developer Portal for the prefixes. Moderation commands and `say` are server-only. `clear` deletes up to 1,000 recent messages before the command and skips messages that are too old for Discord's bulk deletion (14 days).
+
+SQLite (`db.sqlite`) is initialized before connecting to Discord. Back up this file before changing deployments.
 
 # Development
+
+With JDK 21, run `./mvnw clean verify` (`mvnw.cmd clean verify` on Windows). This runs the offline regression tests and creates the executable `target/HidekoBot-*-jar-with-dependencies.jar`. The wrapper downloads the pinned Maven distribution on the first run; no Discord token is needed for tests.
+
 ## Versioning
 This project uses the `x.y.z-releaseType` schema for releases.  
 Development builds are tagged as `x.y.z-SNAPSHOT` and sometimes pushed to the snapshots Maven repository.  

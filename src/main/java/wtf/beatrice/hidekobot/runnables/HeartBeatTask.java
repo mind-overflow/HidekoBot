@@ -6,7 +6,7 @@ import wtf.beatrice.hidekobot.Cache;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.URI;
 
 public class HeartBeatTask implements Runnable
 {
@@ -15,33 +15,36 @@ public class HeartBeatTask implements Runnable
     @Override
     public void run()
     {
-        String urlString = Cache.getFullHeartBeatLink();
-        if (urlString == null || urlString.isEmpty()) return;
+        String url = Cache.getFullHeartBeatLink();
+        if (url == null || url.isBlank()) return;
 
+        HttpURLConnection connection = null;
         try
         {
+            URI uri = URI.create(url.strip());
+            if ("your-heartbeat-api.com".equalsIgnoreCase(uri.getHost())) return; // legacy config template
+            if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme()))
+                throw new IllegalArgumentException("Expected an HTTP URL");
 
-            URL heartbeatUrl = new URL(urlString);
-
-            HttpURLConnection connection = (HttpURLConnection) heartbeatUrl.openConnection();
+            connection = (HttpURLConnection) uri.toURL().openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(5000);
             connection.setReadTimeout(5000);
-
-            int responseCode = connection.getResponseCode();
-            if (200 <= responseCode && responseCode < 300)
+            int code = connection.getResponseCode();
+            if (code >= 200 && code < 300)
             {
-                // only log ok response codes when verbosity is enabled
-                if (Cache.isVerbose()) LOGGER.info("Heartbeat response code: {}", responseCode);
+                if (Cache.isVerbose()) LOGGER.info("Heartbeat response code: {}", code);
             } else
             {
-                LOGGER.error("Heartbeat returned problematic response code: {}", responseCode);
+                LOGGER.warn("Heartbeat returned HTTP {}", code);
             }
-
-        } catch (IOException e)
+        } catch (IllegalArgumentException | IOException e)
         {
-            LOGGER.error("Error while trying to push heartbeat", e);
+            // The heartbeat URL may contain a credential in its path or query.
+            LOGGER.warn("Could not send heartbeat ({})", e.getClass().getSimpleName());
+        } finally
+        {
+            if (connection != null) connection.disconnect();
         }
-
     }
 }

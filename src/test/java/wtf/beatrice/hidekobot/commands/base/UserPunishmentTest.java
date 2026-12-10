@@ -1,0 +1,110 @@
+package wtf.beatrice.hidekobot.commands.base;
+
+import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.User;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
+import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
+import net.dv8tion.jda.api.interactions.InteractionHook;
+import net.dv8tion.jda.api.requests.restaction.AuditableRestAction;
+import net.dv8tion.jda.api.requests.restaction.CacheRestAction;
+import net.dv8tion.jda.api.requests.restaction.WebhookMessageEditAction;
+import net.dv8tion.jda.api.requests.restaction.interactions.ReplyCallbackAction;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static wtf.beatrice.hidekobot.commands.base.UserPunishment.PunishmentType.*;
+
+class UserPunishmentTest
+{
+    @Test
+    void preservesTheFirstWordOfSlashAndPrefixReasons()
+    {
+        assertEquals("Repeated spam", new UserPunishment.Arguments(null, " Repeated spam ").reason());
+        String[] args = {"<@123>", "Repeated", "spam"};
+        assertEquals("Repeated spam", UserPunishment.Arguments.fromPrefix(BAN, args).reason());
+        assertEquals("Repeated spam", UserPunishment.Arguments.fromPrefix(KICK, args).reason());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void slashBanPassesTheWholeReasonToDiscord()
+    {
+        var event = mock(SlashCommandInteractionEvent.class);
+        var guild = mock(Guild.class);
+        var moderator = mock(Member.class);
+        var moderatorUser = mock(User.class);
+        var bot = mock(Member.class);
+        var target = mock(User.class);
+        var targetMember = mock(Member.class);
+        var channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
+        var reply = mock(ReplyCallbackAction.class);
+        var hook = mock(InteractionHook.class);
+        var action = mock(AuditableRestAction.class);
+        CacheRestAction<Member> lookup = mock(CacheRestAction.class);
+
+        when(event.getChannel()).thenReturn((MessageChannelUnion) channel);
+        when(event.getMember()).thenReturn(moderator);
+        when(event.getOption(eq("target"), any())).thenReturn(target);
+        when(event.getOption(eq("reason"), any())).thenReturn("Repeated spam");
+        when(event.deferReply()).thenReturn(reply);
+        when(event.getHook()).thenReturn(hook);
+        when(hook.editOriginalEmbeds(any(MessageEmbed.class))).thenReturn(mock(WebhookMessageEditAction.class));
+        when(channel.getGuild()).thenReturn(guild);
+        when(moderator.getGuild()).thenReturn(guild);
+        when(moderator.getUser()).thenReturn(moderatorUser);
+        when(moderatorUser.getAsTag()).thenReturn("moderator");
+        when(moderatorUser.getAsMention()).thenReturn("<@10>");
+        when(target.getAsMention()).thenReturn("<@20>");
+        when(moderator.hasPermission(Permission.BAN_MEMBERS)).thenReturn(true);
+        when(bot.hasPermission(Permission.BAN_MEMBERS)).thenReturn(true);
+        when(guild.getSelfMember()).thenReturn(bot);
+        when(guild.retrieveMember(target)).thenReturn(lookup);
+        when(lookup.complete()).thenReturn(targetMember);
+        when(moderator.canInteract(targetMember)).thenReturn(true);
+        when(bot.canInteract(targetMember)).thenReturn(true);
+        when(guild.ban(target, 0, TimeUnit.SECONDS)).thenReturn(action);
+
+        UserPunishment.handle(event, BAN);
+
+        verify(action).reason("[moderator] Repeated spam");
+        verify(action).complete();
+    }
+
+    @Test
+    void parsesTheDurationSeparatelyAndHandlesMissingArguments()
+    {
+        var args = UserPunishment.Arguments.fromPrefix(TIMEOUT, new String[]{"<@!123>", "10m", "Spam"});
+        assertEquals("10m", args.duration());
+        assertEquals("Spam", args.reason());
+        assertNull(UserPunishment.Arguments.fromPrefix(TIMEOUT, new String[]{"<@123>"}).duration());
+        assertEquals("123", UserPunishment.mentionId(new String[]{"<@!123>"}));
+        assertNull(UserPunishment.mentionId(new String[]{"<@&123>"}));
+    }
+
+    @Test
+    void acceptsMixedUnitsAndInclusiveDiscordBoundaries()
+    {
+        assertEquals(Duration.ofSeconds(30), UserPunishment.timeoutDuration("30s"));
+        assertEquals(Duration.ofDays(28), UserPunishment.timeoutDuration("28d"));
+        assertEquals(Duration.ofMinutes(62), UserPunishment.timeoutDuration("1H 2m"));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"29s", "28d1s", "-30s", "9999999999d", "2m#", "5months", "10mXYZ"})
+    void rejectsBadOrOutOfRangeDurations(String duration)
+    {
+        assertNull(UserPunishment.timeoutDuration(duration));
+    }
+}

@@ -7,7 +7,8 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalUnit;
-import java.util.Arrays;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 public class FormatUtil
 {
@@ -97,52 +98,27 @@ public class FormatUtil
     @Nullable
     public static Duration parseDuration(String duration)
     {
-        // sanitize a bit to avoid cluttering with garbled strings
-        if (duration.length() > 16) duration = duration.substring(0, 16);
-        duration = duration.replaceAll("[^\\w]", ""); //only keep digits and word characters
-        duration = duration.toLowerCase();
-
-        /* the following regex matches any number followed by any amount of characters, any amount of times.
-        eg: 3d, 33hours, 32048dojg, 3d2h5m22s.
-        it does not match if the [digits and characters] blocks are missing.
-        eg: 33, asd, 3g5hj, 4 asd.
-
-        {1,10} is used to limit the size of the input to parse, to avoid stack overflows.
-        no one should be typing more than 10 arguments, or more than 10 digits for a single argument anyway.
-         */
-        if (!duration.matches("(\\d{1,10}[a-zA-Z]{1,10}){1,10}"))
-            return null;
-
-        String[] durationTimes = duration.split("[a-zA-Z]+");
-        String[] durationUnits = duration.split("\\d+");
-
-        // remove first element, because it will always be empty (there's nothing before the first character)
-        durationUnits = Arrays.copyOfRange(durationUnits, 1, durationUnits.length);
-
-        Duration fullDuration = Duration.ZERO;
-
-        for (int i = 0; i < durationTimes.length; i++)
+        if (duration == null || duration.isBlank() || duration.length() > 64) return null;
+        String input = duration.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+        var parts = DURATION_PART.matcher(input);
+        int offset = 0;
+        Duration total = Duration.ZERO;
+        while (parts.find())
         {
-            String durationTimeStr = durationTimes[i];
-            String durationUnitStr = durationUnits[i];
-
-            int durationValue = Integer.parseInt(durationTimeStr);
-            TemporalUnit unit = parseTimeUnit(durationUnitStr);
-
-            if (unit != null)
-                fullDuration = fullDuration.plus(durationValue, unit);
-            else return null; // if we failed finding the time unit, instantly quit with failed parsing.
+            if (parts.start() != offset) return null;
+            TemporalUnit unit = parseTimeUnit(parts.group(2));
+            if (unit == null) return null;
+            total = total.plus(Long.parseLong(parts.group(1)), unit);
+            offset = parts.end();
         }
-
-        return fullDuration;
+        return offset != 0 && offset == input.length() ? total : null;
     }
+
+    private static final Pattern DURATION_PART = Pattern.compile("\\G(\\d{1,10})([a-z]+)");
 
     @Nullable
     private static TemporalUnit parseTimeUnit(@NotNull String unitName)
     {
-        // we won't do any sanitization, because this is a private method, and
-        // we are only accessing it with things that we know for sure are already sanitized.
-        unitName = unitName.toLowerCase();
         TemporalUnit timeUnit;
 
         /*

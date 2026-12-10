@@ -17,7 +17,9 @@ public class RandomUtil
 
     // the Random instance that we should always use when looking for an RNG based thing.
     // the seed is updated periodically, if the random.org integration is enabled.
-    private static Random randomInstance = new SecureRandom();
+    private static volatile Random randomInstance = new SecureRandom();
+    // One instance per process: each instance owns its own background cache in the library.
+    private static RandomOrgRandom randomOrg;
 
     /**
      * Returns a random integer picked in a range.
@@ -63,9 +65,7 @@ public class RandomUtil
         dice rolls, and (2) you'd run in the limits extremely quickly if the bot
         was run publicly for everyone to use.
          */
-        String apiKey = Cache.getRandomOrgApiKey();
-
-        RandomOrgRandom randomOrg = new RandomOrgRandom(apiKey);
+        if (randomOrg == null) randomOrg = new RandomOrgRandom(Cache.getRandomOrgApiKey().strip());
         byte[] randomBytes = new byte[160];
         randomOrg.nextBytes(randomBytes);
 
@@ -78,7 +78,7 @@ public class RandomUtil
         String apiKey = Cache.getRandomOrgApiKey();
 
         return apiKey != null &&
-                !apiKey.isEmpty() &&
+                !apiKey.isBlank() &&
                 !apiKey.equals(ConfigurationEntry.RANDOM_ORG_API_KEY.getDefaultValue());
     }
 }

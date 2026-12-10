@@ -8,10 +8,10 @@ import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.ChannelType;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
-import net.dv8tion.jda.api.interactions.commands.Command;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import net.dv8tion.jda.api.interactions.components.LayoutComponent;
 import net.dv8tion.jda.api.requests.RestAction;
+import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
@@ -21,6 +21,9 @@ import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 public class CommandUtil
 {
@@ -47,9 +50,9 @@ public class CommandUtil
             return;
         }
 
-        // delete the message
-        event.getInteraction().getMessage().delete().queue();
-        // no need to manually untrack it from database, it will be purged on the next planned check.
+        event.deferEdit().queue(hook -> event.getMessage().delete().queue(
+                ignored -> Cache.getDatabaseSource().untrackExpiredMessage(event.getMessageId()),
+                error -> hook.sendMessage("I couldn't delete that message.").setEphemeral(true).queue()));
     }
 
 
@@ -63,95 +66,37 @@ public class CommandUtil
     public static void updateSlashCommands(boolean force)
     {
 
-        // populate commands list from registered commands
-        List<CommandData> allCommands = new ArrayList<>();
-        for (SlashCommand cmd : Cache.getSlashCommandListener().getRegisteredCommands())
-        {
-            allCommands.add(cmd.getSlashCommandData());
-        }
-
-        JDA jdaInstance = HidekoBot.getAPI();
-
-        // get all the already registered commands
-        List<Command> registeredCommands = jdaInstance.retrieveCommands().complete();
-
-        boolean update = false;
-
+        List<CommandData> local = Cache.getSlashCommandListener().getRegisteredCommands().stream()
+                .map(SlashCommand::getSlashCommandData).toList();
+        JDA api = HidekoBot.getAPI();
+        Runnable update = () -> api.updateCommands().addCommands(local).queue(
+                commands -> LOGGER.info("Synchronized {} Discord commands", commands.size()),
+                error -> LOGGER.warn("Could not update Discord commands", error));
         if (force)
         {
-            update = true;
-        } else
-        {
-
-            // for each command that we have already registered...
-            for (Command currRegCmd : registeredCommands)
-            {
-                boolean found = false;
-
-                // iterate through all "recognized" commands
-                for (CommandData cmdData : allCommands)
-                {
-                    // if we find the same command...
-                    if (cmdData.getName().equals(currRegCmd.getName()))
-                    {
-                        // quit the loop since we found it.
-                        found = true;
-                        break;
-                    }
-                }
-
-                // if no match was found, we need to send an updated command list because
-                // an old command was probably removed.
-                if (!found)
-                {
-                    update = true;
-
-                    // quit the loop since we only need to trigger this once.
-                    break;
-                }
-            }
-
-            // if an update is not already queued...
-            if (!update)
-            {
-                // for each "recognized" valid command
-                for (CommandData currCmdData : allCommands)
-                {
-                    boolean found = false;
-
-                    // iterate through all already registered commands.
-                    for (Command cmd : registeredCommands)
-                    {
-                        // if this command was already registered...
-                        if (cmd.getName().equals(currCmdData.getName()))
-                        {
-                            // quit the loop since we found a match.
-                            found = true;
-                            break;
-                        }
-                    }
-
-                    // if no match was found, we need to send an updated command list because
-                    // a new command was probably added.
-                    if (!found)
-                    {
-                        update = true;
-
-                        // quit the loop since we only need to trigger this once.
-                        break;
-                    }
-                }
-            }
+            update.run();
+            return;
         }
+        api.retrieveCommands(true).queue(commands -> {
+            List<CommandData> remote = commands.stream().map(CommandData::fromCommand).toList();
+            if (needsCommandSync(local, remote)) update.run();
+        }, error -> LOGGER.warn("Could not retrieve Discord commands for synchronization", error));
+    }
 
-        LOGGER.info("Found {} commands.", registeredCommands.size());
+    static boolean needsCommandSync(List<CommandData> local, List<CommandData> remote)
+    {
+        if (local.size() != remote.size()) return true;
+        Map<String, CommandData> byKey = remote.stream().collect(Collectors.toMap(CommandUtil::commandKey, Function.identity()));
+        return local.stream().anyMatch(expected -> {
+            CommandData current = byKey.get(commandKey(expected));
+            return current == null || !new JSONObject(expected.toData().toString())
+                    .similar(new JSONObject(current.toData().toString()));
+        });
+    }
 
-        if (update)
-        {
-            // send updated command list.
-            jdaInstance.updateCommands().addCommands(allCommands).queue();
-            LOGGER.info("Commands updated. New total: {}.", allCommands.size());
-        }
+    private static String commandKey(CommandData command)
+    {
+        return command.getType() + ":" + command.getName();
     }
 
 
@@ -173,7 +118,7 @@ public class CommandUtil
         MessageChannel textChannel = null;
 
         // this should never happen, but only message channels are supported.
-        if (!msgChannelType.isMessage())
+        if (msgChannelType == null || !msgChannelType.isMessage())
         {
             databaseSource.untrackExpiredMessage(messageId);
             return;

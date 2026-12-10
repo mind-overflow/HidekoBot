@@ -3,6 +3,7 @@ package wtf.beatrice.hidekobot;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.OnlineStatus;
+import net.dv8tion.jda.api.exceptions.InvalidTokenException;
 import net.dv8tion.jda.api.requests.GatewayIntent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,118 +18,126 @@ import wtf.beatrice.hidekobot.runnables.ExpiredMessageTask;
 import wtf.beatrice.hidekobot.runnables.HeartBeatTask;
 import wtf.beatrice.hidekobot.runnables.RandomOrgSeedTask;
 import wtf.beatrice.hidekobot.runnables.StatusUpdateTask;
+import wtf.beatrice.hidekobot.util.CommandExecutor;
 import wtf.beatrice.hidekobot.util.CommandUtil;
 import wtf.beatrice.hidekobot.util.FormatUtil;
 import wtf.beatrice.hidekobot.util.RandomUtil;
 
-import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class HidekoBot
 {
-    private static JDA jda;
-
     private static final Logger LOGGER = LoggerFactory.getLogger(HidekoBot.class);
+    private static final CommandExecutor COMMANDS = new CommandExecutor(32);
+    private static final ScheduledExecutorService INTEGRATIONS = Executors.newScheduledThreadPool(2,
+            Thread.ofPlatform().daemon().name("hideko-integration-", 0).factory());
+    private static volatile JDA jda;
+    private static DatabaseSource database;
+    private static boolean closed;
 
     public static void main(String[] args)
     {
-
-        // load configuration
-        LOGGER.info("Loading configuration...");
-        String configFilePath = Cache.getExecPath() + File.separator + "config.yml";
-        ConfigurationSource configurationSource = new ConfigurationSource(configFilePath);
-        configurationSource.initConfig();
-        Cache.setConfigurationSource(configurationSource);
-        LOGGER.info("Configuration loaded!");
-
-        // load properties
-        LOGGER.info("Loading properties...");
-        PropertiesSource propertiesSource = new PropertiesSource();
-        propertiesSource.load();
-        Cache.setPropertiesSourceInstance(propertiesSource);
-        LOGGER.info("Properties loaded!");
-
-        // check loaded bot token
-        String botToken = Cache.getBotToken();
-        if (botToken == null || botToken.isEmpty())
-        {
-            LOGGER.error("Invalid bot token!");
-            shutdown();
-            return;
-        }
-
+        Runtime.getRuntime().addShutdownHook(new Thread(HidekoBot::closeResources, "hideko-shutdown"));
+        int exitCode = 0;
         try
         {
-            // try to create the bot object and authenticate it with discord.
-            JDABuilder jdaBuilder = JDABuilder.createDefault(botToken);
-
-            // enable necessary intents.
-            jdaBuilder.enableIntents(
-                    GatewayIntent.MESSAGE_CONTENT,
-                    GatewayIntent.DIRECT_MESSAGES,
-                    GatewayIntent.GUILD_MESSAGES
-            );
-
-            jda = jdaBuilder.build().awaitReady();
+            run(args);
         } catch (InterruptedException e)
         {
-            LOGGER.error(e.getMessage()); // print the error message, omit the stack trace.
-            Thread.currentThread().interrupt(); // send interrupt to the thread.
-            shutdown(); // if we failed connecting and authenticating, then quit.
-        } catch (Exception e)
+            Thread.currentThread().interrupt();
+        } catch (IOException e)
         {
-            LOGGER.error(e.getMessage()); // print the error message, omit the stack trace.
-            shutdown(); // if we failed connecting and authenticating, then quit.
+            LOGGER.error("Cannot start HidekoBot: {}", e.getMessage());
+            exitCode = 1;
+        } catch (RuntimeException e)
+        {
+            LOGGER.error("HidekoBot failed", e);
+            exitCode = 1;
+        } finally
+        {
+            closeResources();
         }
+        if (exitCode != 0) System.exit(exitCode);
+    }
 
-        // find the bot's user/application id
+    private static void run(String[] args) throws IOException, InterruptedException
+    {
+        Path directory = Path.of(Cache.getExecPath());
+        Path configPath = directory.resolve("config.yml");
+        ConfigurationSource configuration = new ConfigurationSource(configPath);
+        if (configuration.initConfig())
+        {
+            LOGGER.info("Created {}. Set bot-token and start the bot again.", configPath);
+            return;
+        }
+        Cache.setConfigurationSource(configuration);
+        String token = Cache.getBotToken().strip();
+        if (token.isEmpty()) throw new IOException("Set bot-token in " + configPath);
+
+        PropertiesSource properties = new PropertiesSource();
+        properties.load();
+        Cache.setPropertiesSourceInstance(properties);
+        Cache.setStartupTime(LocalDateTime.now());
+
+        startDatabase(directory.resolve("db.sqlite"));
+        startDiscord(token);
+        jda.awaitReady();
         String botUserId = jda.getSelfUser().getId();
         Cache.setBotApplicationId(botUserId);
+        Cache.setVerbose(Arrays.asList(args).contains("verbose"));
+        registerListeners(jda);
+        CommandUtil.updateSlashCommands(Arrays.asList(args).contains("refresh"));
+        startTasks();
 
-        // store if we have to force refresh commands despite no apparent changes.
-        boolean forceUpdateCommands = false;
+        jda.getPresence().setStatus(OnlineStatus.ONLINE);
+        LOGGER.info("\n\n{}\nv{} - bot is ready!\n", FormatUtil.getLogo(), Cache.getBotVersion());
+        LOGGER.info("Bot User ID: {}", botUserId);
+        LOGGER.info("Invite Link: {}", Cache.getInviteUrl());
+        jda.awaitShutdown();
+    }
 
-        // if there is at least one arg, then iterate through them because we have additional things to do.
-        // we are doing this at the end because we might need the API to be already initialized for some things.
-        if (args.length > 0)
+    private static synchronized void startDatabase(Path dbPath) throws IOException
+    {
+        if (closed) throw new IOException("Shutdown in progress");
+        database = new DatabaseSource(dbPath.toString());
+        if (!database.connect() || !database.initDb())
+            throw new IOException("Cannot initialize SQLite database at " + dbPath);
+        Cache.setDatabaseSourceInstance(database);
+    }
+
+    private static void startDiscord(String token) throws IOException
+    {
+        JDA api;
+        try
         {
-            List<String> argsList = new ArrayList<>(Arrays.asList(args));
-
-
-            // NOTE: do not replace with enhanced for, since we might need
-            // to know what position we're at or do further elaboration of the string.
-            // we were using this for api key parsing in the past.
-            for (int i = 0; i < argsList.size(); i++)
-            {
-                String arg = argsList.get(i);
-
-                if (arg.equals("verbose")) Cache.setVerbose(true);
-                if (arg.equals("refresh")) forceUpdateCommands = true;
-            }
-
-        }
-
-
-        boolean enableRandomSeedUpdaterTask = false;
-        // initialize random.org object if API key is provided
+            api = JDABuilder.createDefault(token)
+                    .setEnableShutdownHook(false)
+                    .enableIntents(GatewayIntent.MESSAGE_CONTENT, GatewayIntent.DIRECT_MESSAGES, GatewayIntent.GUILD_MESSAGES)
+                    .build();
+        } catch (InvalidTokenException e)
         {
-            if (RandomUtil.isRandomOrgKeyValid())
-            {
-                LOGGER.info("Enabling Random.org integration... This might take a while!");
-                RandomUtil.initRandomOrg();
-                enableRandomSeedUpdaterTask = true;
-                LOGGER.info("Random.org integration enabled!");
-            }
+            throw new IOException("Discord rejected bot-token; check config.yml");
         }
+        synchronized (HidekoBot.class)
+        {
+            if (closed)
+            {
+                api.shutdownNow();
+                throw new IOException("Shutdown in progress");
+            }
+            jda = api;
+        }
+    }
 
-        // register slash commands and completers
-        SlashCommandListener slashCommandListener = new SlashCommandListener();
+    static void registerListeners(JDA api)
+    {
+        SlashCommandListener slashCommandListener = new SlashCommandListener(COMMANDS);
         SlashCommandCompletionListener slashCommandCompletionListener = new SlashCommandCompletionListener();
         AvatarCommand avatarCommand = new AvatarCommand();
         ProfileImageCommandCompleter avatarCommandCompleter = new ProfileImageCommandCompleter(avatarCommand);
@@ -156,7 +165,7 @@ public class HidekoBot
         slashCommandListener.registerCommand(new UrbanDictionaryCommand());
 
         // register message commands
-        MessageCommandListener messageCommandListener = new MessageCommandListener();
+        MessageCommandListener messageCommandListener = new MessageCommandListener(COMMANDS);
         messageCommandListener.registerCommand(new HelloCommand());
         messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.AliasCommand());
         messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.AvatarCommand());
@@ -180,68 +189,32 @@ public class HidekoBot
         Cache.setSlashCommandListener(slashCommandListener);
         Cache.setSlashCommandCompletionListener(slashCommandCompletionListener);
         Cache.setMessageCommandListener(messageCommandListener);
-        jda.addEventListener(messageCommandListener);
-        jda.addEventListener(slashCommandListener);
-        jda.addEventListener(slashCommandCompletionListener);
-        jda.addEventListener(new ButtonInteractionListener());
-        jda.addEventListener(new SelectMenuInteractionListener());
+        api.addEventListener(messageCommandListener, slashCommandListener, slashCommandCompletionListener,
+                new ButtonInteractionListener(), new SelectMenuInteractionListener(COMMANDS));
+    }
 
-        // update slash commands (delayed)
-        final boolean finalForceUpdateCommands = forceUpdateCommands;
-        try (ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor())
-        {
-            executor.schedule(() -> CommandUtil.updateSlashCommands(finalForceUpdateCommands),
-                    1, TimeUnit.SECONDS);
-        }
-
-        // set the bot's status
-        jda.getPresence().setStatus(OnlineStatus.ONLINE);
-
-        // connect to database
-        LOGGER.info("Connecting to database...");
-        String dbFilePath = Cache.getExecPath() + File.separator + "db.sqlite"; // in current directory
-        DatabaseSource databaseSource = new DatabaseSource(dbFilePath);
-        if (databaseSource.connect() && databaseSource.initDb())
-        {
-            LOGGER.info("Database connection initialized!");
-            Cache.setDatabaseSourceInstance(databaseSource);
-
-            // load data here...
-
-            LOGGER.info("Database data loaded into memory!");
-        } else
-        {
-            LOGGER.error("Error initializing database connection!");
-        }
-
-        // start scheduled runnables
+    private static void startTasks()
+    {
         ScheduledExecutorService scheduler = Cache.getTaskScheduler();
-        ExpiredMessageTask expiredMessageTask = new ExpiredMessageTask();
-        scheduler.scheduleAtFixedRate(expiredMessageTask, 5L, 5L, TimeUnit.SECONDS); //every 5 seconds
-        HeartBeatTask heartBeatTask = new HeartBeatTask();
-        scheduler.scheduleAtFixedRate(heartBeatTask, 10L, 30L, TimeUnit.SECONDS); //every 30 seconds
-        StatusUpdateTask statusUpdateTask = new StatusUpdateTask();
-        scheduler.scheduleAtFixedRate(statusUpdateTask, 0L, 60L * 5L, TimeUnit.SECONDS); // every 5 minutes
-        if (enableRandomSeedUpdaterTask)
-        {
-            RandomOrgSeedTask randomSeedTask = new RandomOrgSeedTask();
-            scheduler.scheduleAtFixedRate(randomSeedTask, 15L, 15L, TimeUnit.MINUTES); // every 15 minutes
-        }
+        schedule(scheduler, "message expiration", new ExpiredMessageTask(), 5, 5);
+        schedule(scheduler, "presence", new StatusUpdateTask(), 0, 300);
+        schedule(INTEGRATIONS, "heartbeat", new HeartBeatTask(), 10, 30);
+        if (RandomUtil.isRandomOrgKeyValid())
+            schedule(INTEGRATIONS, "Random.org seed", new RandomOrgSeedTask(), 0, 900);
+    }
 
-        // register shutdown interrupt signal listener for proper shutdown.
-        Runtime.getRuntime().addShutdownHook(new Thread(HidekoBot::preShutdown));
-
-        // set startup time.
-        Cache.setStartupTime(LocalDateTime.now());
-
-        // print the bot logo.
-        LOGGER.info("\n\n{}\nv{} - bot is ready!\n", FormatUtil.getLogo(), Cache.getBotVersion());
-
-
-        // log the invite-link to console so noob users can just click on it.
-        LOGGER.info("Bot User ID: {}", botUserId);
-        LOGGER.info("Invite Link: {}", Cache.getInviteUrl());
-
+    private static void schedule(ScheduledExecutorService scheduler, String name, Runnable task,
+                                 long initialDelay, long delay)
+    {
+        scheduler.scheduleWithFixedDelay(() -> {
+            try
+            {
+                task.run();
+            } catch (RuntimeException e)
+            {
+                LOGGER.error("Scheduled task {} failed", name, e);
+            }
+        }, initialDelay, delay, TimeUnit.SECONDS);
     }
 
     public static JDA getAPI()
@@ -251,14 +224,39 @@ public class HidekoBot
 
     public static void shutdown()
     {
-        preShutdown();
-        System.exit(0);
+        if (jda != null) jda.shutdown();
     }
 
-    private static void preShutdown()
+    private static synchronized void closeResources()
     {
-        LOGGER.warn("WARNING! Shutting down!");
-        if (jda != null) jda.shutdown();
+        if (closed) return;
+        closed = true;
+        boolean interrupted = Thread.interrupted();
+        COMMANDS.stop();
+        ScheduledExecutorService scheduler = Cache.getTaskScheduler();
+        scheduler.shutdownNow();
+        INTEGRATIONS.shutdownNow();
+        try
+        {
+            if (jda != null)
+            {
+                jda.shutdown();
+                if (!jda.awaitShutdown(5, TimeUnit.SECONDS)) jda.shutdownNow();
+            }
+            boolean commandsStopped = COMMANDS.awaitStop(2, TimeUnit.SECONDS);
+            boolean tasksStopped = scheduler.awaitTermination(2, TimeUnit.SECONDS);
+            boolean integrationsStopped = INTEGRATIONS.awaitTermination(2, TimeUnit.SECONDS);
+            if (!(commandsStopped && tasksStopped && integrationsStopped))
+                LOGGER.warn("Some background tasks did not stop in time");
+        } catch (InterruptedException e)
+        {
+            interrupted = true;
+            if (jda != null) jda.shutdownNow();
+        } finally
+        {
+            if (database != null) database.close();
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 
 }

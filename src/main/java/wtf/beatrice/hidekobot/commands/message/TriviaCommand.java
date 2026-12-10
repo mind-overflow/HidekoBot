@@ -73,7 +73,7 @@ public class TriviaCommand implements MessageCommand
             return;
         }
 
-        if (Trivia.channelsRunningTrivia.contains(channel.getId()))
+        if (Trivia.isRunning(channel.getId()))
         {
             // todo: also what if the bot stops (database...?)
             // todo: also what if the message is already deleted
@@ -91,9 +91,12 @@ public class TriviaCommand implements MessageCommand
 
         if (responseAction != null)
         {
-            if (response.components() != null) responseAction = responseAction.addActionRow(response.components());
-
-            responseAction.queue(message -> {
+            if (response.components() == null)
+            {
+                responseAction.queue();
+                return;
+            }
+            responseAction.addActionRow(response.components()).queue(message -> {
                 Cache.getDatabaseSource().trackRanCommandReply(message, event.getAuthor());
                 Cache.getDatabaseSource().queueDisabling(message);
             });

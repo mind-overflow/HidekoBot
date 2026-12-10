@@ -32,7 +32,7 @@ public class TriviaCommand extends SlashCommandImpl
             return;
         }
 
-        if (Trivia.channelsRunningTrivia.contains(channel.getId()))
+        if (Trivia.isRunning(channel.getId()))
         {
             event.reply(Trivia.getTriviaAlreadyRunningError()).setEphemeral(true).queue();
             return;
@@ -42,6 +42,11 @@ public class TriviaCommand extends SlashCommandImpl
         event.deferReply().queue();
         MessageResponse response = Trivia.generateMainScreen();
 
+        if (response.content() != null)
+        {
+            event.getHook().editOriginal(response.content()).queue();
+            return;
+        }
         event.getHook().editOriginalEmbeds(response.embed()).setActionRow(response.components()).queue(message ->
         {
             Cache.getDatabaseSource().trackRanCommandReply(message, event.getUser());

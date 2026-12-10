@@ -1,5 +1,6 @@
 package wtf.beatrice.hidekobot;
 
+import net.dv8tion.jda.api.Permission;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,7 +29,6 @@ public class Cache
     }
 
 
-    // todo: make this compatible with the message listener's regex
     private static final String BOT_PREFIX = "hideko";
     private static final Logger LOGGER = LoggerFactory.getLogger(Cache.class);
 
@@ -56,7 +56,7 @@ public class Cache
     private static final LocalDateTime botBirthDate = LocalDateTime.of(2022, 8, 25, 21, 50);
 
     // the scheduler that should always be used when running a scheduled task.
-    private static final ScheduledExecutorService taskScheduler = Executors.newSingleThreadScheduledExecutor(); // todo: try-with-resources
+    private static final ScheduledExecutorService taskScheduler = Executors.newSingleThreadScheduledExecutor();
 
     private static final String EXEC_PATH = System.getProperty("user.dir");
     private static final String BOT_NAME = "Hideko";
@@ -65,8 +65,13 @@ public class Cache
     private static SlashCommandCompletionListener slashCommandCompletionListener = null;
     private static MessageCommandListener messageCommandListener = null;
 
+    private static final long INVITE_PERMISSIONS = Permission.getRaw(
+            Permission.VIEW_CHANNEL, Permission.MESSAGE_SEND, Permission.MESSAGE_SEND_IN_THREADS,
+            Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_HISTORY, Permission.MESSAGE_MANAGE,
+            Permission.BAN_MEMBERS, Permission.KICK_MEMBERS, Permission.MODERATE_MEMBERS);
     private static final String DEFAULT_INVITE_LINK =
-            "https://discord.com/api/oauth2/authorize?client_id=%userid%&scope=bot+applications.commands&permissions=8";
+            "https://discord.com/api/oauth2/authorize?client_id=%userid%&scope=bot+applications.commands&permissions="
+                    + INVITE_PERMISSIONS;
 
     private static String botApplicationId = "";
 

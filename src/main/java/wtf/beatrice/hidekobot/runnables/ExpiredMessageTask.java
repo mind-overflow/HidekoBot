@@ -8,6 +8,7 @@ import wtf.beatrice.hidekobot.util.CommandUtil;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 
 public class ExpiredMessageTask implements Runnable
@@ -53,7 +54,16 @@ public class ExpiredMessageTask implements Runnable
             }
 
 
-            LocalDateTime expiryDate = LocalDateTime.parse(expiryTimestamp, formatter);
+            LocalDateTime expiryDate;
+            try
+            {
+                expiryDate = LocalDateTime.parse(expiryTimestamp, formatter);
+            } catch (DateTimeParseException e)
+            {
+                LOGGER.warn("Invalid expiry for message {}; attempting cleanup", messageId);
+                CommandUtil.disableExpired(messageId);
+                continue;
+            }
             if (now.isAfter(expiryDate))
             {
                 if (Cache.isVerbose()) LOGGER.info("expired: {}", messageId);

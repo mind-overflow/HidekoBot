@@ -4,6 +4,7 @@ import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEve
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
+import wtf.beatrice.hidekobot.util.CommandExecutor;
 
 import java.util.LinkedList;
 import java.util.TreeMap;
@@ -13,6 +14,12 @@ public class SlashCommandListener extends ListenerAdapter
 
     // map that stores command label and command object alphabetically.
     private final TreeMap<String, SlashCommand> registeredCommands = new TreeMap<>();
+    private final CommandExecutor executor;
+
+    public SlashCommandListener(CommandExecutor executor)
+    {
+        this.executor = executor;
+    }
 
     public void registerCommand(SlashCommand command)
     {
@@ -33,12 +40,12 @@ public class SlashCommandListener extends ListenerAdapter
     @Override
     public void onSlashCommandInteraction(@NotNull SlashCommandInteractionEvent event)
     {
-        String commandName = event.getName().toLowerCase();
+        String commandName = event.getName();
         SlashCommand command = registeredCommands.get(commandName);
         if (command == null) return;
 
 
-        // finally run the command, in a new thread to avoid locking the main one.
-        new Thread(() -> command.runSlashCommand(event)).start();
+        if (!executor.tryExecute(commandName, () -> command.runSlashCommand(event)))
+            event.reply("The bot is busy. Please try again shortly.").setEphemeral(true).queue();
     }
 }

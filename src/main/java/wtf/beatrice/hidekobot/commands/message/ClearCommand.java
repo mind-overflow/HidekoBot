@@ -1,13 +1,13 @@
 package wtf.beatrice.hidekobot.commands.message;
 
 import net.dv8tion.jda.api.Permission;
-import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
-import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.base.ClearChat;
+import wtf.beatrice.hidekobot.commands.base.ModerationPolicy;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
 
@@ -60,61 +60,38 @@ public class ClearCommand implements MessageCommand
     @Override
     public void runCommand(MessageReceivedEvent event, String label, String[] args)
     {
-        // check if user is trying to run command in dms.
-        String error = ClearChat.checkDMs(event.getChannel());
-        if (error != null)
+        if (!(event.getChannel() instanceof TextChannel channel))
         {
-            event.getMessage().reply(error).queue();
+            event.getMessage().reply("I can only clear messages in a server text channel.").queue();
             return;
         }
-
-        // get the amount from the command args.
-        Integer toDeleteAmount;
-        if (args.length == 0) toDeleteAmount = 1;
-        else
+        String error = ModerationPolicy.check(event.getMember(), channel, ClearChat.getPermission(),
+                Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY, Permission.MESSAGE_MANAGE);
+        int amount = 1;
+        if (args.length > 0)
         {
             try
             {
-                toDeleteAmount = Integer.parseInt(args[0]);
+                amount = Integer.parseInt(args[0]);
             } catch (NumberFormatException e)
             {
-                toDeleteAmount = 0;
+                amount = 0;
             }
         }
-
-        // cap the amount to avoid abuse.
-        if (toDeleteAmount > ClearChat.getMaxAmount()) toDeleteAmount = 0;
-
-        error = ClearChat.checkDeleteAmount(toDeleteAmount);
+        if (error == null) error = ClearChat.checkDeleteAmount(amount);
         if (error != null)
         {
             event.getMessage().reply(error).queue();
             return;
         }
 
-        // answer by saying that the operation has begun.
-        String content = "\uD83D\uDEA7 Clearing...";
-        Message botMessage = event.getMessage().reply(content).complete();
-
-        int deleted = ClearChat.delete(toDeleteAmount,
-                event.getMessageIdLong(),
-                event.getChannel());
-
-        // get a nicely formatted message that logs the deletion of messages.
-        content = ClearChat.parseAmount(deleted);
-
-        // edit the message text and attach a button.
-        Button dismiss = ClearChat.getDismissButton();
-        Message finalMessage = event.getChannel().sendMessage(content).setActionRow(dismiss).complete();
-
-        // add the message to database.
-        Cache.getDatabaseSource().queueDisabling(finalMessage);
-        Cache.getDatabaseSource().trackRanCommandReply(finalMessage, event.getAuthor());
-
-        // delete the sender's message.
-        event.getMessage().delete().queue();
-        // delete the "clearing" info message.
-        botMessage.delete().queue();
+        var progress = event.getMessage().reply("🚧 Clearing...").complete();
+        ClearChat.Result result = ClearChat.delete(amount, event.getMessageIdLong(), channel);
+        progress.editMessage(result.summary()).setActionRow(ClearChat.getDismissButton()).queue(message -> {
+            Cache.getDatabaseSource().trackRanCommandReply(message, event.getAuthor());
+            Cache.getDatabaseSource().queueDisabling(message);
+            event.getMessage().delete().queue();
+        });
 
     }
 

@@ -1,54 +1,45 @@
 package wtf.beatrice.hidekobot.commands.slash;
 
-import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
-import net.dv8tion.jda.api.interactions.commands.DefaultMemberPermissions;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.jetbrains.annotations.NotNull;
+import wtf.beatrice.hidekobot.commands.base.ModerationPolicy;
 import wtf.beatrice.hidekobot.commands.base.Say;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
+
+import java.util.List;
 
 public class SayCommand extends SlashCommandImpl
 {
     @Override
     public CommandData getSlashCommandData()
     {
-
-        return Commands.slash("say", "Make the bot say something.")
-                .addOption(OptionType.STRING, "text",
-                        "The message to send.",
-                        true,
-                        false)
-                .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Say.getPermission()));
+        return ModerationPolicy.restrict(Commands.slash("say", "Make the bot say something.")
+                .addOption(OptionType.STRING, "text", "The message to send.", true), Say.getPermission());
     }
 
     @Override
     public void runSlashCommand(@NotNull SlashCommandInteractionEvent event)
     {
-        MessageChannel channel = event.getChannel();
-
-        // get the text to send
-        OptionMapping textOption = event.getOption("text");
-        String messageContent = "";
-        if (textOption != null)
+        String denied = Say.check(event.getMember(), event.getChannel());
+        if (denied != null)
         {
-            messageContent = textOption.getAsString();
+            event.reply(denied).setEphemeral(true).queue();
+            return;
         }
-
-        if (textOption == null || messageContent.isEmpty())
+        String text = event.getOption("text", "", OptionMapping::getAsString);
+        if (text.isBlank() || text.length() > 2000)
         {
-            event.reply("\uD83D\uDE20 Hey, you have to tell me what to say!")
-                    .setEphemeral(true)
-                    .queue();
+            event.reply("Enter a message between 1 and 2000 characters.").setEphemeral(true).queue();
             return;
         }
 
-        channel.sendMessage(messageContent).queue();
-        event.reply("Message sent! ✨")
-                .setEphemeral(true)
-                .queue();
+        event.deferReply(true).queue();
+        event.getChannel().sendMessage(text).setAllowedMentions(List.of()).queue(
+                message -> event.getHook().editOriginal("Message sent! ✨").queue(),
+                error -> event.getHook().editOriginal("I couldn't send that message.").queue());
     }
 }

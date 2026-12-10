@@ -1,15 +1,13 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.EmbedBuilder;
-import net.dv8tion.jda.api.entities.Message;
-import net.dv8tion.jda.api.entities.User;
-import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
 import net.dv8tion.jda.api.interactions.components.selections.SelectOption;
 import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu;
 import org.apache.commons.text.StringEscapeUtils;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
@@ -17,21 +15,20 @@ import wtf.beatrice.hidekobot.objects.MessageResponse;
 import wtf.beatrice.hidekobot.objects.comparators.TriviaCategoryComparator;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
-import wtf.beatrice.hidekobot.objects.fun.TriviaScore;
+import wtf.beatrice.hidekobot.objects.fun.TriviaSession;
 import wtf.beatrice.hidekobot.runnables.TriviaTask;
 import wtf.beatrice.hidekobot.util.CommandUtil;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.net.URL;
-import java.net.URLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.stream.Collectors;
 
 public class Trivia
 {
@@ -45,22 +42,17 @@ public class Trivia
     private static final String TRIVIA_API_LINK = "https://opentdb.com/api.php?amount=10&type=multiple&category=";
     private static final String TRIVIA_API_CATEGORIES_LINK = "https://opentdb.com/api_category.php";
 
-    public static List<String> channelsRunningTrivia = new ArrayList<>();
+    private static final ConcurrentMap<String, TriviaSession> SESSIONS = new ConcurrentHashMap<>();
 
-    // first string is the channelId, the list contain all users who responded there
-    public static HashMap<String, List<String>> channelAndWhoResponded = new HashMap<>();
-
-    // first string is the channelId, the list contain all score records for that channel
-    public static HashMap<String, LinkedList<TriviaScore>> channelAndScores = new HashMap<>();
-
-    public static String getTriviaLink(int categoryId)
+    public static boolean isRunning(String channelId)
     {
-        return TRIVIA_API_LINK + categoryId;
+        return SESSIONS.containsKey(channelId);
     }
 
-    public static String getCategoriesLink()
+    public static void endSession(String channelId, TriviaSession session)
     {
-        return TRIVIA_API_CATEGORIES_LINK;
+        session.closeRound();
+        SESSIONS.remove(channelId, session);
     }
 
     public static String getNoDMsError()
@@ -76,13 +68,16 @@ public class Trivia
 
     public static MessageResponse generateMainScreen()
     {
-        JSONObject categoriesJson = Trivia.fetchJson(Trivia.getCategoriesLink());
-        if (categoriesJson == null)
-            return new MessageResponse("Error fetching trivia!", null); // todo nicer with emojis
-        List<TriviaCategory> categories = Trivia.parseCategories(categoriesJson);
-        if (categories.isEmpty())
-            return new MessageResponse("Error parsing trivia categories!", null); // todo nicer with emojis
-
+        List<TriviaCategory> categories;
+        try
+        {
+            categories = parseCategories(fetchJson(TRIVIA_API_CATEGORIES_LINK));
+        } catch (IOException | JSONException e)
+        {
+            LOGGER.warn("Could not load trivia categories ({})", e.getClass().getSimpleName());
+            return new MessageResponse("Couldn't load trivia categories. Please try again later.", null);
+        }
+        if (categories.isEmpty()) return new MessageResponse("No trivia categories are available right now.", null);
         categories.sort(new TriviaCategoryComparator());
 
         EmbedBuilder embedBuilder = new EmbedBuilder();
@@ -100,7 +95,7 @@ public class Trivia
 
         StringSelectMenu.Builder menuBuilder = StringSelectMenu.create("trivia_categories");
 
-        for (TriviaCategory category : categories)
+        for (TriviaCategory category : categories.stream().limit(25).toList())
         {
             String name = category.categoryName();
             int id = category.categoryId();
@@ -110,28 +105,20 @@ public class Trivia
         return new MessageResponse(null, embedBuilder.build(), menuBuilder.build());
     }
 
-    public static JSONObject fetchJson(String link)
+    private static JSONObject fetchJson(String link) throws IOException
     {
-        try
+        var connection = URI.create(link).toURL().openConnection();
+        connection.setConnectTimeout(5000);
+        connection.setReadTimeout(5000);
+        try (var reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)))
         {
-            URL url = new URL(link);
-            URLConnection connection = url.openConnection();
-            BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(connection.getInputStream()));
-
-            String currentChar;
-            StringBuilder jsonStrBuilder = new StringBuilder();
-            while ((currentChar = bufferedReader.readLine()) != null)
-            {
-                jsonStrBuilder.append(currentChar);
-            }
-            bufferedReader.close();
-            return new JSONObject(jsonStrBuilder.toString());
-        } catch (IOException e)
+            JSONObject payload = new JSONObject(reader.lines().collect(Collectors.joining("\n")));
+            if (payload.optInt("response_code", 0) != 0) throw new IOException("Trivia provider rejected the request");
+            return payload;
+        } catch (java.io.UncheckedIOException e)
         {
-            LOGGER.error("JSON Parsing Exception", e);
+            throw e.getCause();
         }
-
-        return null;
     }
 
     public static List<TriviaQuestion> parseQuestions(JSONObject jsonObject)
@@ -181,72 +168,16 @@ public class Trivia
 
     public static void handleAnswer(ButtonInteractionEvent event, AnswerType answerType)
     {
-        User user = event.getUser();
-        String channelId = event.getChannel().getId();
-
-        if (trackResponse(user, event.getChannel()))
+        var user = event.getUser();
+        TriviaSession session = SESSIONS.get(event.getChannel().getId());
+        TriviaSession.Answer answer = session == null ? TriviaSession.Answer.INACTIVE
+                : session.answer(event.getMessageId(), user, answerType == AnswerType.CORRECT);
+        switch (answer)
         {
-            LinkedList<TriviaScore> scores = channelAndScores.get(channelId);
-            if (scores == null) scores = new LinkedList<>();
-            TriviaScore currentUserScore = null;
-            for (TriviaScore score : scores)
-            {
-                if (score.getUser().equals(user))
-                {
-                    currentUserScore = score;
-                    scores.remove(score);
-                    break;
-                }
-            }
-
-            if (currentUserScore == null)
-            {
-                currentUserScore = new TriviaScore(user);
-            }
-
-            if (answerType.equals(AnswerType.CORRECT))
-            {
-
-                event.reply(user.getAsMention() + " got it right! \uD83E\uDD73 (**+3**)").queue();
-                currentUserScore.changeScore(3);
-
-            } else
-            {
-                event.reply("❌ " + user.getAsMention() + ", that's not the right answer! (**-1**)").queue();
-                currentUserScore.changeScore(-1);
-            }
-
-            scores.add(currentUserScore);
-            channelAndScores.put(channelId, scores);
-        } else
-        {
-            event.reply("☹️ " + user.getAsMention() + ", you can't answer twice!")
-                    .queue(interaction ->
-                            Cache.getTaskScheduler().schedule(() ->
-                                    interaction.deleteOriginal().queue(), 3, TimeUnit.SECONDS));
-        }
-    }
-
-    private static boolean trackResponse(User user, MessageChannel channel)
-    {
-        String userId = user.getId();
-        String channelId = channel.getId();
-
-        List<String> responders = channelAndWhoResponded.get(channelId);
-
-        if (responders == null)
-        {
-            responders = new ArrayList<>();
-        }
-
-        if (responders.isEmpty() || !responders.contains(userId))
-        {
-            responders.add(userId);
-            channelAndWhoResponded.put(channelId, responders);
-            return true; // response was successfully tracked
-        } else
-        {
-            return false; // response wasn't tracked because there already was an entry
+            case CORRECT -> event.reply(user.getAsMention() + " got it right! 🥳 (**+3**)").queue();
+            case WRONG -> event.reply("❌ " + user.getAsMention() + ", that's not the right answer! (**-1**)").queue();
+            case INACTIVE -> event.reply("That trivia question is no longer active.").setEphemeral(true).queue();
+            case ALREADY_ANSWERED -> event.reply("You already answered this question!").setEphemeral(true).queue();
         }
     }
 
@@ -259,49 +190,36 @@ public class Trivia
             return;
         }
 
-        // todo: we shouldn't use this method, since it messes with the database... look at coin reflip
-        CommandUtil.disableExpired(event.getMessageId());
-
-        SelectOption pickedOption = event.getInteraction().getSelectedOptions().get(0);
-        String categoryName = pickedOption.getLabel();
-        String categoryIdString = pickedOption.getValue();
-        Integer categoryId = Integer.parseInt(categoryIdString);
-
-        TriviaCategory category = new TriviaCategory(categoryName, categoryId);
-
-        startTrivia(event, category);
-    }
-
-    public static void startTrivia(StringSelectInteractionEvent event, TriviaCategory category)
-    {
-        User author = event.getUser();
-        Message message = event.getMessage();
-        MessageChannel channel = message.getChannel();
-
-        if (Trivia.channelsRunningTrivia.contains(channel.getId()))
+        List<SelectOption> selected = event.getSelectedOptions();
+        if (selected.isEmpty())
         {
-            // todo nicer looking
-            // todo: also what if the bot stops (database...?)
-            // todo: also what if the message is already deleted
-            Message err = event.reply("Trivia is already running here!").complete().retrieveOriginal().complete();
-            Cache.getTaskScheduler().schedule(() -> err.delete().queue(), 10, TimeUnit.SECONDS);
+            event.reply("Choose a trivia category first.").setEphemeral(true).queue();
             return;
-        } else
+        }
+        SelectOption option = selected.getFirst();
+        TriviaCategory category = new TriviaCategory(option.getLabel(), Integer.parseInt(option.getValue()));
+        var channel = event.getChannel();
+        String channelId = channel.getId();
+        TriviaSession session = new TriviaSession();
+        if (SESSIONS.putIfAbsent(channelId, session) != null)
         {
-            // todo nicer looking
-            event.reply("Starting new Trivia session!").queue();
+            event.reply(getTriviaAlreadyRunningError()).setEphemeral(true).queue();
+            return;
         }
 
-
-        TriviaTask triviaTask = new TriviaTask(author, channel, category);
-        ScheduledFuture<?> future =
-                Cache.getTaskScheduler().scheduleAtFixedRate(triviaTask,
-                        0,
-                        15,
-                        TimeUnit.SECONDS);
-        triviaTask.setScheduledFuture(future);
-
-        Trivia.channelsRunningTrivia.add(channel.getId());
+        try
+        {
+            event.reply("Starting new Trivia session!").queue();
+            CommandUtil.disableExpired(event.getMessageId());
+            List<TriviaQuestion> questions = parseQuestions(fetchJson(TRIVIA_API_LINK + category.categoryId()));
+            if (questions.isEmpty()) throw new IOException("No trivia questions returned");
+            new TriviaTask(event.getUser(), channel, category, questions, session).scheduleNext(0);
+        } catch (IOException | RuntimeException e)
+        {
+            endSession(channelId, session);
+            LOGGER.warn("Could not start trivia in channel {} ({})", channelId, e.getClass().getSimpleName());
+            event.getHook().editOriginal("Couldn't start trivia. Please try again later.").queue();
+        }
     }
 
     public enum AnswerType
