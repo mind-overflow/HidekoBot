@@ -1,9 +1,10 @@
 package wtf.beatrice.hidekobot.commands.message;
 
 import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
-import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jsoup.Jsoup;
@@ -105,10 +106,8 @@ public class UrbanDictionaryCommand implements MessageCommand
 
         event.getChannel()
                 .sendMessageEmbeds(embed)
-                .addActionRow(UrbanDictionary.getPreviousPageButton().asDisabled(),
-                        //disabled by default because we're on page 0
-                        nextPageBtnLocal,
-                        UrbanDictionary.getDeleteButton())
+                .addComponents(ActionRow.of(UrbanDictionary.getPreviousPageButton().asDisabled(),
+                        nextPageBtnLocal, UrbanDictionary.getDeleteButton()))
                 .queue(message -> UrbanDictionary.track(message, event.getAuthor(), search, term));
 
     }

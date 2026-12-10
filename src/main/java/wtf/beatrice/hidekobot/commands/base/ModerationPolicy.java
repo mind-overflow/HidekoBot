@@ -23,11 +23,17 @@ public final class ModerationPolicy
     {
         if (!(channel instanceof GuildChannel guildChannel)) return "This command only works in a server.";
         var guild = guildChannel.getGuild();
-        if (actor == null || !guild.equals(actor.getGuild()) || !has(actor, guildChannel, userPermission))
+        if (guild.isDetached()) return "This command requires the bot to be installed in this server.";
+        if (actor == null || actor.isDetached() || !guild.equals(actor.getGuild())
+                || !has(actor, guildChannel, userPermission))
             return "You do not have permission to run this command here!";
+
         Member bot = guild.getSelfMember();
         for (Permission permission : botPermissions)
         {
+            // An interaction snapshot can describe the caller's permissions, not grant the bot channel access.
+            if (permission.isChannel() && (guildChannel.isDetached() || guildChannel.isObfuscated()))
+                return "I don't have access to this channel.";
             if (!has(bot, guildChannel, permission))
                 return "I do not have permission to run this command here (" + permission.getName() + ").";
         }

@@ -1,7 +1,6 @@
 package wtf.beatrice.hidekobot.commands.slash;
 
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
@@ -24,11 +23,15 @@ public class TriviaCommand extends SlashCommandImpl
     @Override
     public void runSlashCommand(@NotNull SlashCommandInteractionEvent event)
     {
-        MessageChannel channel = event.getChannel();
-
-        if (!(channel instanceof TextChannel))
+        if (!(event.getChannel() instanceof TextChannel channel))
         {
             event.reply(Trivia.getNoDMsError()).queue();
+            return;
+        }
+
+        if (channel.isDetached() || channel.isObfuscated())
+        {
+            event.reply(Trivia.getChannelAccessError()).setEphemeral(true).queue();
             return;
         }
 
@@ -47,7 +50,7 @@ public class TriviaCommand extends SlashCommandImpl
             event.getHook().editOriginal(response.content()).queue();
             return;
         }
-        event.getHook().editOriginalEmbeds(response.embed()).setActionRow(response.components()).queue(message ->
+        event.getHook().editOriginalEmbeds(response.embed()).setComponents(response.components()).queue(message ->
         {
             Cache.getDatabaseSource().trackRanCommandReply(message, event.getUser());
             Cache.getDatabaseSource().queueDisabling(message);

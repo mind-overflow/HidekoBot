@@ -91,12 +91,12 @@ public class TriviaCommand implements MessageCommand
 
         if (responseAction != null)
         {
-            if (response.components() == null)
+            if (response.components().length == 0)
             {
                 responseAction.queue();
                 return;
             }
-            responseAction.addActionRow(response.components()).queue(message -> {
+            responseAction.addComponents(response.components()).queue(message -> {
                 Cache.getDatabaseSource().trackRanCommandReply(message, event.getAuthor());
                 Cache.getDatabaseSource().queueDisabling(message);
             });

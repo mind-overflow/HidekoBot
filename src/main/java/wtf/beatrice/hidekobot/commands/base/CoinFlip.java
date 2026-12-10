@@ -1,15 +1,14 @@
 package wtf.beatrice.hidekobot.commands.base;
 
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
-import net.dv8tion.jda.api.interactions.components.ActionRow;
-import net.dv8tion.jda.api.interactions.components.buttons.Button;
+
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.util.RandomUtil;
-
-import java.util.List;
 
 public class CoinFlip
 {
@@ -50,20 +49,11 @@ public class CoinFlip
             return;
         }
 
-        // set old message's button as disabled
-        List<ActionRow> actionRows = event.getMessage().getActionRows();
-        actionRows.set(0, actionRows.get(0).asDisabled());
-        event.editComponents(actionRows).queue();
-
-        // perform coin flip
-        event.getHook().sendMessage(genRandom())
-                .addActionRow(getReflipButton())
-                .queue((message) ->
-                {
-                    // set the command as expiring and restrict it to the user who ran it
-                    trackAndRestrict(message, event.getUser());
-                }, (error) -> {
-                });
+        // Send the new flip only after the interaction has disabled the old button.
+        event.editComponents(event.getMessage().getComponentTree().asDisabled()).queue(hook ->
+                hook.sendMessage(genRandom())
+                        .addComponents(ActionRow.of(getReflipButton()))
+                        .queue(message -> trackAndRestrict(message, event.getUser())));
     }
 
     public static void trackAndRestrict(Message replyMessage, User user)

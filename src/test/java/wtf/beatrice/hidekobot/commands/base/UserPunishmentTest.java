@@ -4,6 +4,7 @@ import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.SelfMember;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
@@ -36,15 +37,16 @@ class UserPunishmentTest
         assertEquals("Repeated spam", UserPunishment.Arguments.fromPrefix(KICK, args).reason());
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     @SuppressWarnings("unchecked")
-    void slashBanPassesTheWholeReasonToDiscord()
+    void slashBanPassesTheWholeReasonInAnAttachedGuildEvenIfTheChannelIsDetached(boolean detached)
     {
         var event = mock(SlashCommandInteractionEvent.class);
         var guild = mock(Guild.class);
         var moderator = mock(Member.class);
         var moderatorUser = mock(User.class);
-        var bot = mock(Member.class);
+        var bot = mock(SelfMember.class);
         var target = mock(User.class);
         var targetMember = mock(Member.class);
         var channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
@@ -61,6 +63,7 @@ class UserPunishmentTest
         when(event.getHook()).thenReturn(hook);
         when(hook.editOriginalEmbeds(any(MessageEmbed.class))).thenReturn(mock(WebhookMessageEditAction.class));
         when(channel.getGuild()).thenReturn(guild);
+        when(channel.isDetached()).thenReturn(detached);
         when(moderator.getGuild()).thenReturn(guild);
         when(moderator.getUser()).thenReturn(moderatorUser);
         when(moderatorUser.getAsTag()).thenReturn("moderator");

@@ -1,5 +1,6 @@
 package wtf.beatrice.hidekobot.commands.slash;
 
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
@@ -22,7 +23,7 @@ public class CoinFlipCommand extends SlashCommandImpl
     {
         // perform coin flip
         event.reply(CoinFlip.genRandom())
-                .addActionRow(CoinFlip.getReflipButton())
+                .addComponents(ActionRow.of(CoinFlip.getReflipButton()))
                 .queue((interaction) ->
                 {
                     // set the command as expiring and restrict it to the user who ran it

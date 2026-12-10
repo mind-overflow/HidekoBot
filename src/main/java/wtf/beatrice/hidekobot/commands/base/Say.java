@@ -20,6 +20,6 @@ public class Say
     public static String check(Member member, Channel channel)
     {
         return ModerationPolicy.check(member, channel, getPermission(), Permission.VIEW_CHANNEL,
-                channel.getType().isThread() ? Permission.MESSAGE_SEND_IN_THREADS : Permission.MESSAGE_SEND);
+                channel != null && channel.getType().isThread() ? Permission.MESSAGE_SEND_IN_THREADS : Permission.MESSAGE_SEND);
     }
 }

@@ -23,7 +23,7 @@ Additionally available parameters are:
   - **verbose**: log server message IDs and additional diagnostic information. It does not log DM events, message bodies, or attachment URLs.
   - **refresh**: force a global slash-command sync. Normally all command definitions are compared with Discord at startup.
 
-*Note: Java 21 or later is required.*
+*Java 21 or later is required. Hideko uses JDA 6.7.0; this update does not require migrating `config.yml` or `db.sqlite`.*
   
 ## Initial setup  
   
@@ -36,6 +36,10 @@ SQLite (`db.sqlite`) is initialized before connecting to Discord. Back up this f
 # Development
 
 With JDK 21, run `./mvnw clean verify` (`mvnw.cmd clean verify` on Windows). This runs the offline regression tests and creates the executable `target/HidekoBot-*-jar-with-dependencies.jar`. The wrapper downloads the pinned Maven distribution on the first run; no Discord token is needed for tests.
+
+## Discord staging checklist
+
+Run in a test server with the bot's invite permissions, **without Administrator**. Test slash/prefix parity, coin reflip, Urban Dictionary navigation, trivia category selection and answers, and automatic button expiry. In a text channel the bot cannot view, verify that `/clear`, `/say` and `/trivia` return an explanation without attempting channel actions. Guild-wide moderation still requires the corresponding guild permissions and role hierarchy checks.
 
 ## Versioning
 This project uses the `x.y.z-releaseType` schema for releases.  

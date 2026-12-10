@@ -1,6 +1,7 @@
 package wtf.beatrice.hidekobot.commands.slash;
 
 import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
@@ -44,7 +45,7 @@ public class ClearCommand extends SlashCommandImpl
 
         event.deferReply().queue();
         ClearChat.Result result = ClearChat.delete((int) amount, event.getIdLong(), channel);
-        event.getHook().editOriginal(result.summary()).setActionRow(ClearChat.getDismissButton()).queue(message -> {
+        event.getHook().editOriginal(result.summary()).setComponents(ActionRow.of(ClearChat.getDismissButton())).queue(message -> {
             Cache.getDatabaseSource().trackRanCommandReply(message, event.getUser());
             Cache.getDatabaseSource().queueDisabling(message);
         });

@@ -1,10 +1,12 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.components.selections.SelectOption;
+import net.dv8tion.jda.api.components.selections.StringSelectMenu;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
-import net.dv8tion.jda.api.interactions.components.selections.SelectOption;
-import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu;
 import org.apache.commons.text.StringEscapeUtils;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -60,6 +62,11 @@ public class Trivia
         return "\uD83D\uDE22 Sorry! Trivia doesn't work in DMs.";
     }
 
+    public static String getChannelAccessError()
+    {
+        return "I need access to this text channel to post trivia questions.";
+    }
+
     public static String getTriviaAlreadyRunningError()
     {
         // todo nicer looking
@@ -77,8 +84,12 @@ public class Trivia
             LOGGER.warn("Could not load trivia categories ({})", e.getClass().getSimpleName());
             return new MessageResponse("Couldn't load trivia categories. Please try again later.", null);
         }
+        return categoryScreen(categories);
+    }
+
+    static MessageResponse categoryScreen(List<TriviaCategory> categories)
+    {
         if (categories.isEmpty()) return new MessageResponse("No trivia categories are available right now.", null);
-        categories.sort(new TriviaCategoryComparator());
 
         EmbedBuilder embedBuilder = new EmbedBuilder();
         embedBuilder.setColor(Cache.getBotColor());
@@ -95,14 +106,14 @@ public class Trivia
 
         StringSelectMenu.Builder menuBuilder = StringSelectMenu.create("trivia_categories");
 
-        for (TriviaCategory category : categories.stream().limit(25).toList())
+        for (TriviaCategory category : categories.stream().sorted(new TriviaCategoryComparator()).limit(25).toList())
         {
             String name = category.categoryName();
             int id = category.categoryId();
             menuBuilder.addOption(name, String.valueOf(id));
         }
 
-        return new MessageResponse(null, embedBuilder.build(), menuBuilder.build());
+        return new MessageResponse(null, embedBuilder.build(), ActionRow.of(menuBuilder.build()));
     }
 
     private static JSONObject fetchJson(String link) throws IOException
@@ -169,7 +180,8 @@ public class Trivia
     public static void handleAnswer(ButtonInteractionEvent event, AnswerType answerType)
     {
         var user = event.getUser();
-        TriviaSession session = SESSIONS.get(event.getChannel().getId());
+        String channelId = event.getChannelId();
+        TriviaSession session = channelId == null ? null : SESSIONS.get(channelId);
         TriviaSession.Answer answer = session == null ? TriviaSession.Answer.INACTIVE
                 : session.answer(event.getMessageId(), user, answerType == AnswerType.CORRECT);
         switch (answer)
@@ -198,7 +210,11 @@ public class Trivia
         }
         SelectOption option = selected.getFirst();
         TriviaCategory category = new TriviaCategory(option.getLabel(), Integer.parseInt(option.getValue()));
-        var channel = event.getChannel();
+        if (!(event.getChannel() instanceof TextChannel channel) || channel.isDetached() || channel.isObfuscated())
+        {
+            event.reply(getChannelAccessError()).setEphemeral(true).queue();
+            return;
+        }
         String channelId = channel.getId();
         TriviaSession session = new TriviaSession();
         if (SESSIONS.putIfAbsent(channelId, session) != null)

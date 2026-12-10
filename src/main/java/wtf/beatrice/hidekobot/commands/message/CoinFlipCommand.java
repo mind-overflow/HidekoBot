@@ -1,6 +1,7 @@
 package wtf.beatrice.hidekobot.commands.message;
 
 import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -61,7 +62,7 @@ public class CoinFlipCommand implements MessageCommand
 
         // perform coin flip
         event.getMessage().reply(CoinFlip.genRandom())
-                .addActionRow(CoinFlip.getReflipButton())
+                .addComponents(ActionRow.of(CoinFlip.getReflipButton()))
                 .queue((message) ->
                 {
                     // set the command as expiring and restrict it to the user who ran it

@@ -1,10 +1,11 @@
 package wtf.beatrice.hidekobot.commands.message;
 
 import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
-import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import wtf.beatrice.hidekobot.commands.base.Invite;
@@ -72,7 +73,7 @@ public class InviteCommand implements MessageCommand
             event.getAuthor().openPrivateChannel().queue(privateChannel ->
             {
                 privateChannel.sendMessageEmbeds(inviteEmbed)
-                        .addActionRow(inviteButton)
+                        .addComponents(ActionRow.of(inviteButton))
                         .queue();
                 event.getMessage().addReaction(Emoji.fromUnicode("✅")).queue();
             }, error -> event.getMessage().addReaction(Emoji.fromUnicode("❌")).queue());
@@ -80,7 +81,7 @@ public class InviteCommand implements MessageCommand
         {
             event.getMessage()
                     .replyEmbeds(inviteEmbed)
-                    .addActionRow(inviteButton)
+                    .addComponents(ActionRow.of(inviteButton))
                     .queue();
         }
 

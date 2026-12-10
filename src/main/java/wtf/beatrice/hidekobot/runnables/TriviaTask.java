@@ -1,11 +1,12 @@
 package wtf.beatrice.hidekobot.runnables;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
-import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
@@ -178,7 +179,7 @@ public class TriviaTask implements Runnable
 
         previousMessage = channel
                 .sendMessageEmbeds(embedBuilder.build())
-                .setActionRow(answerButtons)
+                .setComponents(ActionRow.of(answerButtons))
                 .complete();
 
 

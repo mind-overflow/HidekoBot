@@ -3,6 +3,7 @@ package wtf.beatrice.hidekobot.commands.base;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.SelfMember;
 import net.dv8tion.jda.api.entities.channel.concrete.PrivateChannel;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,7 +17,7 @@ class ModerationPolicyTest
 {
     private final Guild guild = mock(Guild.class);
     private final Member actor = mock(Member.class);
-    private final Member bot = mock(Member.class);
+    private final SelfMember bot = mock(SelfMember.class);
     private final Member target = mock(Member.class);
     private final TextChannel channel = mock(TextChannel.class);
 
@@ -55,6 +56,37 @@ class ModerationPolicyTest
         when(bot.hasPermission(channel, Permission.MESSAGE_MANAGE)).thenReturn(true);
         assertNull(ModerationPolicy.check(actor, channel, Permission.MESSAGE_MANAGE,
                 Permission.MESSAGE_HISTORY, Permission.MESSAGE_MANAGE));
+    }
+
+    @Test
+    void rejectsChannelActionsOnDetachedInteractionSnapshots()
+    {
+        when(channel.isDetached()).thenReturn(true);
+        when(actor.hasPermission(channel, Permission.MESSAGE_MANAGE)).thenReturn(true);
+
+        String denial = ModerationPolicy.check(actor, channel, Permission.MESSAGE_MANAGE,
+                Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY);
+
+        assertEquals("I don't have access to this channel.", denial);
+        verify(actor).hasPermission(channel, Permission.MESSAGE_MANAGE);
+        verifyNoInteractions(bot);
+    }
+
+    @Test
+    void rejectsChannelActionsOnObfuscatedCachedChannels()
+    {
+        when(channel.isObfuscated()).thenReturn(true);
+        when(actor.hasPermission(channel, Permission.MESSAGE_MANAGE)).thenReturn(true);
+        assertNotNull(ModerationPolicy.check(actor, channel, Permission.MESSAGE_MANAGE, Permission.VIEW_CHANNEL));
+        verifyNoInteractions(bot);
+    }
+
+    @Test
+    void deniesModerationWhenTheGuildIsNotAccessibleToTheBot()
+    {
+        when(guild.isDetached()).thenReturn(true);
+        assertNotNull(ModerationPolicy.check(actor, channel, Permission.BAN_MEMBERS, Permission.BAN_MEMBERS));
+        verify(guild, never()).getSelfMember();
     }
 
     @Test

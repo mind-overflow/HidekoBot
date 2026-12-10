@@ -6,10 +6,10 @@ import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.ChannelType;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
-import net.dv8tion.jda.api.interactions.components.LayoutComponent;
 import net.dv8tion.jda.api.requests.RestAction;
 import org.json.JSONObject;
 import org.slf4j.Logger;
@@ -19,7 +19,6 @@ import wtf.beatrice.hidekobot.HidekoBot;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -118,7 +117,7 @@ public class CommandUtil
         MessageChannel textChannel = null;
 
         // this should never happen, but only message channels are supported.
-        if (msgChannelType == null || !msgChannelType.isMessage())
+        if (channelId == null || msgChannelType == null || !msgChannelType.isMessage())
         {
             databaseSource.untrackExpiredMessage(messageId);
             return;
@@ -149,10 +148,10 @@ public class CommandUtil
                 databaseSource.untrackExpiredMessage(messageId);
                 return;
             }
-            textChannel = guild.getTextChannelById(channelId);
+            textChannel = guild.getChannelById(GuildMessageChannel.class, channelId);
         }
 
-        if (textChannel == null)
+        if (textChannel == null || textChannel.isDetached() || textChannel.isObfuscated())
         {
             // if channel is not found, count it as expired
             // (channel was deleted or bot permissions restricted)
@@ -173,15 +172,7 @@ public class CommandUtil
                         return;
                     }
 
-                    List<LayoutComponent> components = message.getComponents();
-                    List<LayoutComponent> newComponents = new ArrayList<>();
-                    for (LayoutComponent component : components)
-                    {
-                        component = component.asDisabled();
-                        newComponents.add(component);
-                    }
-
-                    message.editMessageComponents(newComponents).queue();
+                    message.editMessageComponents(message.getComponentTree().asDisabled()).queue();
                     databaseSource.untrackExpiredMessage(messageId);
                 },
 
