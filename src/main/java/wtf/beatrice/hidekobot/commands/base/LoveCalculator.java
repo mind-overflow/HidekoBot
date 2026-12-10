@@ -10,6 +10,8 @@ import java.util.concurrent.TimeUnit;
 
 public class LoveCalculator
 {
+    private static final LoveResultCache RESULTS = new LoveResultCache(System::nanoTime,
+            (remove, delay) -> Cache.getTaskScheduler().schedule(remove, delay.toNanos(), TimeUnit.NANOSECONDS));
 
     private LoveCalculator()
     {
@@ -18,17 +20,7 @@ public class LoveCalculator
 
     public static MessageEmbed buildEmbedAndCacheResult(User author, User user1, User user2)
     {
-        String userId1 = user1.getId();
-        String userId2 = user2.getId();
-
-        Integer loveAmount = Cache.getLoveCalculatorValue(userId1, userId2);
-        if (loveAmount == null)
-        {
-            loveAmount = RandomUtil.getRandomNumber(0, 100);
-            Cache.cacheLoveCalculatorValue(userId1, userId2, loveAmount);
-            Cache.getTaskScheduler().schedule(() ->
-                    Cache.removeLoveCalculatorValue(userId1, userId2), 10, TimeUnit.MINUTES);
-        }
+        int loveAmount = RESULTS.get(user1.getId(), user2.getId(), () -> RandomUtil.getRandomNumber(0, 100));
 
         String formattedAmount = loveAmount + "%";
         if (loveAmount <= 30) formattedAmount += "... \uD83D\uDE22";

@@ -1,174 +1,118 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
-import wtf.beatrice.hidekobot.objects.fun.Dice;
 import wtf.beatrice.hidekobot.util.RandomUtil;
 
-import java.util.LinkedHashMap;
-import java.util.LinkedList;
-import java.util.Map;
-import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntUnaryOperator;
+import java.util.regex.Pattern;
 
-public class DiceRoll
+public final class DiceRoll
 {
+    private static final int DEFAULT_SIDES = 6;
+    private static final int MAX_SIDES = 10000;
+    private static final int MAX_ROLLS_PER_GROUP = 100;
+    private static final int MAX_TOTAL_ROLLS = 200;
+    private static final String TOO_MANY_TOTAL = "Too many total rolls!";
+    private static final Pattern DIE = Pattern.compile("d(\\d+)");
+    private static final Pattern COUNT = Pattern.compile("\\d+");
 
-    private DiceRoll()
-    {
-        throw new IllegalStateException("Utility class");
-    }
+    private DiceRoll() { }
 
     public static MessageResponse buildResponse(User author, String[] args)
     {
-        LinkedHashMap<Dice, Integer> dicesToRoll = new LinkedHashMap<>();
-        String diceRegex = "d\\d+";
-        String amountRegex = "\\d+";
-
-        Dice currentDice = null;
-        int currentAmount;
-        UUID lastPushedDice = null;
-        int totalRolls = 0;
-
-        for (String arg : args)
-        {
-            if (totalRolls > 200)
-            {
-                return new MessageResponse("Too many total rolls!", null);
-            }
-
-            if (arg.matches(amountRegex))
-            {
-                currentAmount = Integer.parseInt(arg);
-
-                if (currentDice == null)
-                {
-                    currentDice = new Dice(6);
-                } else
-                {
-                    currentDice = new Dice(currentDice);
-                }
-
-                if (currentAmount > 100)
-                {
-                    return new MessageResponse("Too many rolls (`" + currentAmount + "`)!", null);
-                }
-
-                lastPushedDice = currentDice.getUUID();
-                dicesToRoll.put(currentDice, currentAmount);
-                totalRolls += currentAmount;
-            } else if (arg.matches(diceRegex))
-            {
-                int sides = Integer.parseInt(arg.substring(1));
-
-                if (sides > 10000)
-                {
-                    return new MessageResponse("Too many sides (`" + sides + "`)!", null);
-                }
-
-                if (args.length == 1)
-                {
-                    dicesToRoll.put(new Dice(sides), 1);
-                    totalRolls++;
-                } else
-                {
-                    if (currentDice != null)
-                    {
-                        if (lastPushedDice == null || !lastPushedDice.equals(currentDice.getUUID()))
-                        {
-                            dicesToRoll.put(currentDice, 1);
-                            lastPushedDice = currentDice.getUUID();
-                            totalRolls++;
-                        }
-                    }
-
-                    currentDice = new Dice(sides);
-                }
-            }
-        }
-
-        if (lastPushedDice == null)
-        {
-            if (currentDice != null)
-            {
-                dicesToRoll.put(currentDice, 1);
-                totalRolls++;
-            }
-        } else
-        {
-            if (!lastPushedDice.equals(currentDice.getUUID()))
-            {
-                dicesToRoll.put(new Dice(currentDice), 1);
-                totalRolls++;
-            }
-        }
-
-        LinkedList<Dice> rolledDices = new LinkedList<>();
-
-        // in case no dice was specified (or invalid), roll a standard 6-sided dice.
-        if (dicesToRoll.isEmpty())
-        {
-            Dice standardDice = new Dice(6);
-            dicesToRoll.put(standardDice, 1);
-            totalRolls = 1;
-        }
-
-        for (Map.Entry<Dice, Integer> entry : dicesToRoll.entrySet())
-        {
-            Dice dice = entry.getKey();
-            Integer rollsToMake = entry.getValue();
-
-            for (int roll = 0; roll < rollsToMake; roll++)
-            {
-                dice.roll();
-                rolledDices.add(new Dice(dice));
-            }
-        }
-
-        EmbedBuilder embedBuilder = new EmbedBuilder();
-
-        embedBuilder.setColor(Cache.getBotColor());
-        embedBuilder.setAuthor(author.getAsTag(), null, author.getAvatarUrl());
-        embedBuilder.setTitle("Dice Roll");
-
-        if (RandomUtil.isRandomOrgKeyValid())
-            embedBuilder.setFooter("Seed provided by random.org");
-
-        StringBuilder message = new StringBuilder();
-        int total = 0;
-
-        int previousDiceSides = 0;
-        for (Dice dice : rolledDices)
-        {
-            int diceSize = dice.getSides();
-
-            if (previousDiceSides != diceSize)
-            {
-                message.append("\nd").append(diceSize).append(": ");
-                previousDiceSides = diceSize;
-            } else if (previousDiceSides != 0)
-            {
-                message.append(", ");
-            }
-
-            message.append("`").append(dice.getValue()).append("`");
-
-            total += dice.getValue();
-        }
-
-        // discord doesn't allow embed fields to be longer than 1024 and errors out
-        if (message.length() > 1024)
-        {
-            return new MessageResponse("Too many rolls!", null);
-        }
-
-        embedBuilder.addField("\uD83C\uDFB2 Rolls", message.toString(), false);
-
-        String rolls = totalRolls == 1 ? "roll" : "rolls";
-
-        embedBuilder.addField("✨ Total", totalRolls + " " + rolls + ": " + total, false);
-
-        return new MessageResponse(null, embedBuilder.build());
+        return buildResponse(author, args, sides -> RandomUtil.getRandomNumber(1, sides));
     }
+
+    static MessageResponse buildResponse(User author, String[] args, IntUnaryOperator roller)
+    {
+        List<Group> groups;
+        try
+        {
+            groups = parse(args);
+        } catch (IllegalArgumentException e)
+        {
+            return new MessageResponse(e.getMessage(), null);
+        }
+
+        StringBuilder values = new StringBuilder();
+        int totalRolls = 0;
+        int total = 0;
+        int prevSides = 0;
+        for (Group group : groups)
+        {
+            for (int i = 0; i < group.count(); i++)
+            {
+                int value = roller.applyAsInt(group.sides());
+                if (prevSides != group.sides()) values.append("\nd").append(group.sides()).append(": ");
+                else values.append(", ");
+                values.append('`').append(value).append('`');
+                if (values.length() > MessageEmbed.VALUE_MAX_LENGTH)
+                    return new MessageResponse("Too many rolls!", null);
+                prevSides = group.sides();
+                total += value;
+                totalRolls++;
+            }
+        }
+
+        EmbedBuilder embed = new EmbedBuilder()
+                .setColor(Cache.getBotColor()).setAuthor(author.getAsTag(), null, author.getAvatarUrl())
+                .setTitle("Dice Roll");
+        if (RandomUtil.isRandomOrgKeyValid()) embed.setFooter("Seed provided by random.org");
+        String rolls = totalRolls == 1 ? "roll" : "rolls";
+        embed.addField("🎲 Rolls", values.toString(), false);
+        embed.addField("✨ Total", totalRolls + " " + rolls + ": " + total, false);
+        return new MessageResponse(null, embed.build());
+    }
+
+    private static List<Group> parse(String[] args)
+    {
+        List<Group> groups = new ArrayList<>();
+        int sides = DEFAULT_SIDES;
+        int total = 0;
+        boolean pending = false;
+        for (String token : args)
+        {
+            var die = DIE.matcher(token);
+            if (die.matches())
+            {
+                if (pending) total = add(groups, sides, 1, total);
+                sides = boundedNumber(die.group(1), MAX_SIDES, "sides");
+                pending = true;
+            } else if (COUNT.matcher(token).matches())
+            {
+                total = add(groups, sides, boundedNumber(token, MAX_ROLLS_PER_GROUP, "rolls"), total);
+                pending = false;
+            }
+        }
+        if (pending) add(groups, sides, 1, total);
+        return groups.isEmpty() ? List.of(new Group(DEFAULT_SIDES, 1)) : groups;
+    }
+
+    private static int boundedNumber(String digits, int max, String unit)
+    {
+        int value = 0;
+        for (int i = 0; i < digits.length(); i++)
+        {
+            // Fail as soon as the bound is crossed, before another digit could overflow an int.
+            value = value * 10 + (digits.charAt(i) - '0');
+            if (value > max) throw new IllegalArgumentException("Too many " + unit + " (maximum " + max + ")!");
+        }
+        if (value == 0) throw new IllegalArgumentException("The number of " + unit + " must be at least 1!");
+        return value;
+    }
+
+    private static int add(List<Group> groups, int sides, int count, int total)
+    {
+        if (count > MAX_TOTAL_ROLLS - total) throw new IllegalArgumentException(TOO_MANY_TOTAL);
+        groups.add(new Group(sides, count));
+        return total + count;
+    }
+
+    private record Group(int sides, int count) { }
 }

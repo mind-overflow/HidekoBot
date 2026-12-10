@@ -16,7 +16,6 @@ import wtf.beatrice.hidekobot.listeners.SlashCommandListener;
 import java.awt.*;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
-import java.util.HashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -31,12 +30,6 @@ public class Cache
 
     private static final String BOT_PREFIX = "hideko";
     private static final Logger LOGGER = LoggerFactory.getLogger(Cache.class);
-
-    // map to store results of "love calculator", to avoid people re-running the same command until
-    // they get what they wanted.
-    // i didn't think this was worthy of a whole database table with a runnable checking for expiration,
-    // and it will get cleared after a few minutes anyway, so RAM caching is more than good enough.
-    private static final HashMap<String, Integer> loveCalculatorValues = new HashMap<>();
 
     private static PropertiesSource propertiesSource = null;
     private static ConfigurationSource configurationSource = null;
@@ -383,29 +376,6 @@ public class Cache
     public static String getBotPrefix()
     {
         return BOT_PREFIX;
-    }
-
-    public static void cacheLoveCalculatorValue(String userId1, String userId2, int value)
-    {
-        String merged = userId1 + "|" + userId2;
-        loveCalculatorValues.put(merged, value);
-    }
-
-    @Nullable
-    public static Integer getLoveCalculatorValue(String userId1, String userId2)
-    {
-        String merged1 = userId1 + "|" + userId2;
-        String merged2 = userId2 + "|" + userId1;
-        Integer value = null;
-        value = loveCalculatorValues.get(merged1);
-        if (value == null) value = loveCalculatorValues.get(merged2);
-        return value;
-    }
-
-    public static void removeLoveCalculatorValue(String userId1, String userId2)
-    {
-        loveCalculatorValues.remove(userId1 + "|" + userId2);
-        loveCalculatorValues.remove(userId2 + "|" + userId1);
     }
 
     public static ScheduledExecutorService getTaskScheduler()
