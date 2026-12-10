@@ -3,6 +3,7 @@ package wtf.beatrice.hidekobot;
 import net.dv8tion.jda.api.JDA;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -50,7 +51,7 @@ class StartupTest
     @Test
     void registersExistingCommandInventoryWithoutAliasCollisions()
     {
-        HidekoBot.registerListeners(mock(JDA.class));
+        HidekoBot.registerListeners(mock(JDA.class), mock(DatabaseSource.class));
         assertEquals(18, Cache.getSlashCommandListener().getRegisteredCommands().size());
         assertEquals(18, Cache.getMessageCommandListener().getRegisteredCommands().size());
         assertEquals(2, Cache.getSlashCommandCompletionListener().getRegisteredCompleters().size());

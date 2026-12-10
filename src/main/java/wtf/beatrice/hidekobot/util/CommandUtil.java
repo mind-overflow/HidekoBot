@@ -126,9 +126,9 @@ public class CommandUtil
 
 
     /** Close a tracked message immediately, e.g. when a trivia round ends. */
-    public static void disableExpired(String messageId)
+    public static void disableExpired(String messageId, DatabaseSource database, JDA api)
     {
-        disableTrackedMessage(messageId, null, Cache.getDatabaseSource(), HidekoBot.getAPI());
+        disableTrackedMessage(messageId, null, database, api);
     }
 
     public static void disableDueMessage(String messageId, LocalDateTime cutoff)

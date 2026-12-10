@@ -7,6 +7,8 @@ import net.dv8tion.jda.api.exceptions.InvalidTokenException;
 import net.dv8tion.jda.api.requests.GatewayIntent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import wtf.beatrice.hidekobot.commands.base.OpenTriviaClient;
+import wtf.beatrice.hidekobot.commands.base.Trivia;
 import wtf.beatrice.hidekobot.commands.completer.ProfileImageCommandCompleter;
 import wtf.beatrice.hidekobot.commands.message.HelloCommand;
 import wtf.beatrice.hidekobot.commands.slash.*;
@@ -91,7 +93,7 @@ public class HidekoBot
         String botUserId = jda.getSelfUser().getId();
         Cache.setBotApplicationId(botUserId);
         Cache.setVerbose(Arrays.asList(args).contains("verbose"));
-        registerListeners(jda);
+        registerListeners(jda, database);
         CommandUtil.updateSlashCommands(Arrays.asList(args).contains("refresh"));
         startTasks();
 
@@ -135,8 +137,10 @@ public class HidekoBot
         }
     }
 
-    static void registerListeners(JDA api)
+    static void registerListeners(JDA api, DatabaseSource messages)
     {
+        Trivia trivia = new Trivia(new OpenTriviaClient(), Cache.getTaskScheduler(), messages,
+                id -> CommandUtil.disableExpired(id, messages, api), Cache.getBotColor());
         SlashCommandListener slashCommandListener = new SlashCommandListener(COMMANDS);
         SlashCommandCompletionListener slashCommandCompletionListener = new SlashCommandCompletionListener();
         AvatarCommand avatarCommand = new AvatarCommand();
@@ -161,7 +165,7 @@ public class HidekoBot
         slashCommandListener.registerCommand(new PingCommand());
         slashCommandListener.registerCommand(new SayCommand());
         slashCommandListener.registerCommand(new TimeoutCommand());
-        slashCommandListener.registerCommand(new TriviaCommand());
+        slashCommandListener.registerCommand(new TriviaCommand(trivia));
         slashCommandListener.registerCommand(new UrbanDictionaryCommand());
 
         // register message commands
@@ -182,7 +186,7 @@ public class HidekoBot
         messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.MagicBallCommand());
         messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.SayCommand());
         messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.TimeoutCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.TriviaCommand());
+        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.TriviaCommand(trivia));
         messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.UrbanDictionaryCommand());
 
         // register listeners
@@ -190,7 +194,7 @@ public class HidekoBot
         Cache.setSlashCommandCompletionListener(slashCommandCompletionListener);
         Cache.setMessageCommandListener(messageCommandListener);
         api.addEventListener(messageCommandListener, slashCommandListener, slashCommandCompletionListener,
-                new ButtonInteractionListener(), new SelectMenuInteractionListener(COMMANDS));
+                new ButtonInteractionListener(trivia), new SelectMenuInteractionListener(COMMANDS, trivia));
     }
 
     private static void startTasks()

@@ -17,6 +17,7 @@ import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
 
+import java.awt.Color;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -28,7 +29,7 @@ class InteractiveComponentsTest
     @Test
     void triviaCategoryMenuCanBeSentWithAnEmbedWithoutEnablingComponentsV2()
     {
-        var response = Trivia.categoryScreen(List.of(new TriviaCategory("History", 23)));
+        var response = Trivia.categoryScreen(List.of(new TriviaCategory("History", 23)), Color.PINK);
         try (var data = new MessageCreateBuilder().setEmbeds(response.embed())
                 .setComponents(response.components()).build())
         {

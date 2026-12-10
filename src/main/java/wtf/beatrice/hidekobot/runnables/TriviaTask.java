@@ -4,22 +4,19 @@ import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.Message;
-import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.requests.ErrorResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wtf.beatrice.hidekobot.Cache;
-import wtf.beatrice.hidekobot.commands.base.Trivia;
 import wtf.beatrice.hidekobot.objects.comparators.TriviaScoreComparator;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
 import wtf.beatrice.hidekobot.objects.fun.TriviaScore;
 import wtf.beatrice.hidekobot.objects.fun.TriviaSession;
-import wtf.beatrice.hidekobot.util.CommandUtil;
 
+import java.awt.Color;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -37,29 +34,23 @@ public class TriviaTask implements Runnable
     private final TriviaCategory category;
     private final TriviaSession session;
     private final ScheduledExecutorService timer;
+    private final Color color;
     private final Consumer<Message> trackQuestion;
     private final Consumer<String> expireQuestion;
     private final Runnable finish;
     private Message previousMessage;
     private int iteration;
 
-    public TriviaTask(User author, MessageChannel channel, TriviaCategory category,
-                      List<TriviaQuestion> questions, TriviaSession session)
-    {
-        this(channel, category, questions, session, Cache.getTaskScheduler(), message -> {
-            Cache.getDatabaseSource().trackRanCommandReply(message, author);
-            Cache.getDatabaseSource().queueDisabling(message);
-        }, CommandUtil::disableExpired, () -> Trivia.endSession(channel.getId(), session));
-    }
-
-    TriviaTask(MessageChannel channel, TriviaCategory category, List<TriviaQuestion> questions, TriviaSession session,
-               ScheduledExecutorService timer, Consumer<Message> trackQuestion, Consumer<String> expireQuestion, Runnable finish)
+    public TriviaTask(MessageChannel channel, TriviaCategory category, List<TriviaQuestion> questions, TriviaSession session,
+                      ScheduledExecutorService timer, Color color, Consumer<Message> trackQuestion,
+                      Consumer<String> expireQuestion, Runnable finish)
     {
         this.channel = channel;
         this.category = category;
         this.questions = List.copyOf(questions);
         this.session = session;
         this.timer = timer;
+        this.color = color;
         this.trackQuestion = trackQuestion;
         this.expireQuestion = expireQuestion;
         this.finish = finish;
@@ -182,7 +173,7 @@ public class TriviaTask implements Runnable
             String othersString = othersBuilder.toString();
 
             EmbedBuilder scoreboardBuilder = new EmbedBuilder();
-            scoreboardBuilder.setColor(Cache.getBotColor());
+            scoreboardBuilder.setColor(color);
             scoreboardBuilder.setTitle("\uD83C\uDF1F Trivia Scoreboard");
             if (!winnersString.isEmpty()) scoreboardBuilder.addField(winnersTitle, winnersString, false);
             else scoreboardBuilder.addField("\uD83D\uDE22 Sad Trivia",
@@ -226,7 +217,7 @@ public class TriviaTask implements Runnable
 
         EmbedBuilder embedBuilder = new EmbedBuilder();
 
-        embedBuilder.setColor(Cache.getBotColor());
+        embedBuilder.setColor(color);
         embedBuilder.setTitle("\uD83C\uDFB2 Trivia - " + category.categoryName() +
                 " (" + (iteration + 1) + "/" + questions.size() + ")");
 

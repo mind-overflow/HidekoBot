@@ -16,6 +16,12 @@ public class ButtonInteractionListener extends ListenerAdapter
 {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ButtonInteractionListener.class);
+    private final Trivia trivia;
+
+    public ButtonInteractionListener(Trivia trivia)
+    {
+        this.trivia = trivia;
+    }
 
     @Override
     public void onButtonInteraction(ButtonInteractionEvent event)
@@ -39,9 +45,9 @@ public class ButtonInteractionListener extends ListenerAdapter
             case "urban_previouspage" -> UrbanDictionary.changePage(event, UrbanDictionary.ChangeType.PREVIOUS);
 
             // trivia
-            case "trivia_correct" -> Trivia.handleAnswer(event, Trivia.AnswerType.CORRECT);
+            case "trivia_correct" -> trivia.handleAnswer(event, Trivia.AnswerType.CORRECT);
             case "trivia_wrong_1", "trivia_wrong_2", "trivia_wrong_3" ->
-                    Trivia.handleAnswer(event, Trivia.AnswerType.WRONG);
+                    trivia.handleAnswer(event, Trivia.AnswerType.WRONG);
 
             // error handling
             default -> LOGGER.warn("Received unhandled {}", event.getClass().getSimpleName());

@@ -8,7 +8,6 @@ import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
@@ -22,6 +21,12 @@ import java.util.concurrent.TimeUnit;
 
 public class TriviaCommand implements MessageCommand
 {
+    private final Trivia trivia;
+
+    public TriviaCommand(Trivia trivia)
+    {
+        this.trivia = trivia;
+    }
 
     @Override
     public LinkedList<String> getCommandLabels()
@@ -74,14 +79,14 @@ public class TriviaCommand implements MessageCommand
             return;
         }
 
-        if (Trivia.isRunning(channel.getId()))
+        if (trivia.isRunning(channel.getId()))
         {
             event.getMessage().reply(Trivia.getTriviaAlreadyRunningError())
                     .queue(message -> message.delete().queueAfter(10, TimeUnit.SECONDS, ignored -> { }, error -> { }));
             return;
         }
 
-        MessageResponse response = Trivia.generateMainScreen();
+        MessageResponse response = trivia.generateMainScreen();
 
         Message recvMessage = event.getMessage();
         MessageCreateAction responseAction = null;
@@ -96,10 +101,8 @@ public class TriviaCommand implements MessageCommand
                 responseAction.queue(ignored -> { }, onFailure);
                 return;
             }
-            responseAction.addComponents(response.components()).queue(message -> {
-                Cache.getDatabaseSource().trackRanCommandReply(message, event.getAuthor());
-                Cache.getDatabaseSource().queueDisabling(message);
-            }, onFailure);
+            responseAction.addComponents(response.components())
+                    .queue(message -> trivia.trackMessage(message, event.getAuthor()), onFailure);
         }
 
 

@@ -4,45 +4,64 @@ import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.selections.SelectOption;
 import net.dv8tion.jda.api.components.selections.StringSelectMenu;
+import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wtf.beatrice.hidekobot.Cache;
+import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
 import wtf.beatrice.hidekobot.objects.comparators.TriviaCategoryComparator;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
 import wtf.beatrice.hidekobot.objects.fun.TriviaSession;
 import wtf.beatrice.hidekobot.runnables.TriviaTask;
-import wtf.beatrice.hidekobot.util.CommandUtil;
 
+import java.awt.Color;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Consumer;
 
-public class Trivia
+public final class Trivia
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger(Trivia.class);
+    private final OpenTriviaClient client;
+    private final ScheduledExecutorService timer;
+    private final DatabaseSource messages;
+    private final Consumer<String> expireButtons;
+    private final Color color;
+    private final ConcurrentMap<String, TriviaSession> sessions = new ConcurrentHashMap<>();
 
-    private Trivia()
+    public Trivia(OpenTriviaClient client, ScheduledExecutorService timer, DatabaseSource messages,
+                  Consumer<String> expireButtons, Color color)
     {
-        throw new IllegalStateException("Utility class");
+        this.client = Objects.requireNonNull(client);
+        this.timer = Objects.requireNonNull(timer);
+        this.messages = Objects.requireNonNull(messages);
+        this.expireButtons = Objects.requireNonNull(expireButtons);
+        this.color = Objects.requireNonNull(color);
     }
 
-    private static final org.slf4j.Logger LOGGER = LoggerFactory.getLogger(Trivia.class);
-    private static final OpenTriviaClient CLIENT = new OpenTriviaClient();
-
-    private static final ConcurrentMap<String, TriviaSession> SESSIONS = new ConcurrentHashMap<>();
-
-    public static boolean isRunning(String channelId)
+    public boolean isRunning(String channelId)
     {
-        return SESSIONS.containsKey(channelId);
+        return sessions.containsKey(channelId);
     }
 
-    public static void endSession(String channelId, TriviaSession session)
+    private void endSession(String channelId, TriviaSession session)
     {
         session.closeRound();
-        SESSIONS.remove(channelId, session);
+        sessions.remove(channelId, session);
+    }
+
+    public void trackMessage(Message message, User author)
+    {
+        messages.trackRanCommandReply(message, author);
+        messages.queueDisabling(message);
     }
 
     public static String getNoDMsError()
@@ -61,26 +80,26 @@ public class Trivia
         return "Trivia is already running here!";
     }
 
-    public static MessageResponse generateMainScreen()
+    public MessageResponse generateMainScreen()
     {
         List<TriviaCategory> categories;
         try
         {
-            categories = CLIENT.categories();
+            categories = client.categories();
         } catch (OpenTriviaClient.Failure e)
         {
             LOGGER.warn("Could not load trivia categories ({})", e.reason());
             return new MessageResponse("Couldn't load trivia categories. Please try again later.", null);
         }
-        return categoryScreen(categories);
+        return categoryScreen(categories, color);
     }
 
-    static MessageResponse categoryScreen(List<TriviaCategory> categories)
+    static MessageResponse categoryScreen(List<TriviaCategory> categories, Color color)
     {
         if (categories.isEmpty()) return new MessageResponse("No trivia categories are available right now.", null);
 
         EmbedBuilder embedBuilder = new EmbedBuilder();
-        embedBuilder.setColor(Cache.getBotColor());
+        embedBuilder.setColor(color);
         embedBuilder.setTitle("\uD83C\uDFB2 Trivia");
         embedBuilder.addField("\uD83D\uDCD6 Begin here",
                 "Select a category from the dropdown menu to start a match!",
@@ -104,11 +123,11 @@ public class Trivia
         return new MessageResponse(null, embedBuilder.build(), ActionRow.of(menuBuilder.build()));
     }
 
-    public static void handleAnswer(ButtonInteractionEvent event, AnswerType answerType)
+    public void handleAnswer(ButtonInteractionEvent event, AnswerType answerType)
     {
         var user = event.getUser();
         String channelId = event.getChannelId();
-        TriviaSession session = channelId == null ? null : SESSIONS.get(channelId);
+        TriviaSession session = channelId == null ? null : sessions.get(channelId);
         TriviaSession.Answer answer = session == null ? TriviaSession.Answer.INACTIVE
                 : session.answer(event.getMessageId(), user, answerType == AnswerType.CORRECT);
         switch (answer)
@@ -120,10 +139,11 @@ public class Trivia
         }
     }
 
-    public static void handleMenuSelection(StringSelectInteractionEvent event)
+    public void handleMenuSelection(StringSelectInteractionEvent event)
     {
         // check if the user interacting is the same one who ran the command
-        if (!(Cache.getDatabaseSource().isUserTrackedFor(event.getUser().getId(), event.getMessageId())))
+        User author = event.getUser();
+        if (!messages.isUserTrackedFor(author.getId(), event.getMessageId()))
         {
             event.reply("❌ You did not run this command!").setEphemeral(true).queue();
             return;
@@ -152,7 +172,7 @@ public class Trivia
         }
         String channelId = channel.getId();
         TriviaSession session = new TriviaSession();
-        if (SESSIONS.putIfAbsent(channelId, session) != null)
+        if (sessions.putIfAbsent(channelId, session) != null)
         {
             event.reply(getTriviaAlreadyRunningError()).setEphemeral(true).queue();
             return;
@@ -161,9 +181,10 @@ public class Trivia
         try
         {
             event.reply("Starting new Trivia session!").queue();
-            List<TriviaQuestion> questions = CLIENT.questions(category.categoryId());
-            CommandUtil.disableExpired(event.getMessageId());
-            new TriviaTask(event.getUser(), channel, category, questions, session).scheduleNext(0);
+            List<TriviaQuestion> questions = client.questions(category.categoryId());
+            expireButtons.accept(event.getMessageId());
+            new TriviaTask(channel, category, questions, session, timer, color,
+                    message -> trackMessage(message, author), expireButtons, () -> endSession(channelId, session)).scheduleNext(0);
         } catch (OpenTriviaClient.Failure e)
         {
             endSession(channelId, session);

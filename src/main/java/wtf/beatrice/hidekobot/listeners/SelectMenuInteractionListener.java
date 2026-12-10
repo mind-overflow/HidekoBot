@@ -13,10 +13,12 @@ public class SelectMenuInteractionListener extends ListenerAdapter
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SelectMenuInteractionListener.class);
     private final CommandExecutor executor;
+    private final Trivia trivia;
 
-    public SelectMenuInteractionListener(CommandExecutor executor)
+    public SelectMenuInteractionListener(CommandExecutor executor, Trivia trivia)
     {
         this.executor = executor;
+        this.trivia = trivia;
     }
 
     @Override
@@ -28,7 +30,7 @@ public class SelectMenuInteractionListener extends ListenerAdapter
             // trivia
             case "trivia_categories" -> {
                 var onFailure = CommandErrors.forInteraction(event.getComponentId(), event);
-                if (!executor.tryExecute(event.getComponentId(), () -> CommandErrors.run(() -> Trivia.handleMenuSelection(event), onFailure)))
+                if (!executor.tryExecute(event.getComponentId(), () -> CommandErrors.run(() -> trivia.handleMenuSelection(event), onFailure)))
                     event.reply(CommandErrors.BUSY).setEphemeral(true).queue();
             }
 

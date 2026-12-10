@@ -12,6 +12,7 @@ import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
 import wtf.beatrice.hidekobot.objects.fun.TriviaSession;
 
+import java.awt.Color;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -109,7 +110,7 @@ class TriviaTaskTest
     private static TriviaTask task(MessageChannel channel, TriviaSession session, ScheduledExecutorService timer,
                                    Consumer<Message> track, Consumer<String> expire, Runnable finish)
     {
-        return new TriviaTask(channel, CATEGORY, List.of(QUESTION, QUESTION), session, timer, track, expire, finish);
+        return new TriviaTask(channel, CATEGORY, List.of(QUESTION, QUESTION), session, timer, Color.PINK, track, expire, finish);
     }
 
     private static Message message(String id)
