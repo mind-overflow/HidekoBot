@@ -7,7 +7,10 @@ import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.commands.base.CoinFlip;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary;
+import wtf.beatrice.hidekobot.util.CommandErrors;
 import wtf.beatrice.hidekobot.util.CommandUtil;
+
+import java.util.Locale;
 
 public class ButtonInteractionListener extends ListenerAdapter
 {
@@ -17,8 +20,12 @@ public class ButtonInteractionListener extends ListenerAdapter
     @Override
     public void onButtonInteraction(ButtonInteractionEvent event)
     {
+        CommandErrors.run(() -> dispatch(event), CommandErrors.forInteraction(event.getComponentId(), event));
+    }
 
-        switch (event.getComponentId().toLowerCase())
+    private void dispatch(ButtonInteractionEvent event)
+    {
+        switch (event.getComponentId().toLowerCase(Locale.ROOT))
         {
 
             // coinflip

@@ -5,6 +5,7 @@ import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
+import wtf.beatrice.hidekobot.util.CommandErrors;
 import wtf.beatrice.hidekobot.util.CommandExecutor;
 
 public class SelectMenuInteractionListener extends ListenerAdapter
@@ -26,8 +27,9 @@ public class SelectMenuInteractionListener extends ListenerAdapter
 
             // trivia
             case "trivia_categories" -> {
-                if (!executor.tryExecute("trivia_categories", () -> Trivia.handleMenuSelection(event)))
-                    event.reply("The bot is busy. Please try again shortly.").setEphemeral(true).queue();
+                var onFailure = CommandErrors.forInteraction(event.getComponentId(), event);
+                if (!executor.tryExecute(event.getComponentId(), () -> CommandErrors.run(() -> Trivia.handleMenuSelection(event), onFailure)))
+                    event.reply(CommandErrors.BUSY).setEphemeral(true).queue();
             }
 
             // error handling

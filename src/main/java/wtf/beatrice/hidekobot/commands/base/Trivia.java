@@ -177,8 +177,7 @@ public class Trivia
         } catch (RuntimeException e)
         {
             endSession(channelId, session);
-            LOGGER.warn("Could not start trivia in channel {} ({})", channelId, e.getClass().getSimpleName());
-            event.getHook().editOriginal("Couldn't start trivia. Please try again later.").queue();
+            throw e;
         }
     }
 

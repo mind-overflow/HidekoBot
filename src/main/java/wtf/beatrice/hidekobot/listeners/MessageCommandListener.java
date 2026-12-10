@@ -8,6 +8,7 @@ import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.base.ModerationPolicy;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
 import wtf.beatrice.hidekobot.objects.comparators.MessageCommandAliasesComparator;
+import wtf.beatrice.hidekobot.util.CommandErrors;
 import wtf.beatrice.hidekobot.util.CommandExecutor;
 
 import java.util.HashMap;
@@ -15,6 +16,7 @@ import java.util.LinkedList;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 public class MessageCommandListener extends ListenerAdapter
 {
@@ -67,6 +69,13 @@ public class MessageCommandListener extends ListenerAdapter
 
         MessageCommand command = getRegisteredCommand(label);
         if (command == null) return;
+        var onFailure = CommandErrors.forMessage(label, event.getMessage());
+        CommandErrors.run(() -> dispatch(event, invocation, command, label, onFailure), onFailure);
+    }
+
+    private void dispatch(MessageReceivedEvent event, PrefixCommandParser.Invocation invocation,
+                          MessageCommand command, String label, Consumer<Throwable> onFailure)
+    {
         var permissions = command.getPermissions();
         if (permissions != null)
         {
@@ -81,7 +90,7 @@ public class MessageCommandListener extends ListenerAdapter
             }
         }
         String[] arguments = invocation.arguments(command.passRawArgs());
-        if (!executor.tryExecute(label, () -> command.runCommand(event, label, arguments)))
-            event.getMessage().reply("The bot is busy. Please try again shortly.").queue();
+        if (!executor.tryExecute(label, () -> CommandErrors.run(() -> command.runCommand(event, label, arguments), onFailure)))
+            event.getMessage().reply(CommandErrors.BUSY).queue();
     }
 }

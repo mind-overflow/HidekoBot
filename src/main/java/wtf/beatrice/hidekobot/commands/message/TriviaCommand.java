@@ -13,6 +13,7 @@ import wtf.beatrice.hidekobot.commands.base.Trivia;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
+import wtf.beatrice.hidekobot.util.CommandErrors;
 
 import java.util.Collections;
 import java.util.LinkedList;
@@ -89,15 +90,16 @@ public class TriviaCommand implements MessageCommand
 
         if (responseAction != null)
         {
+            var onFailure = CommandErrors.forMessage("trivia", recvMessage);
             if (response.components().length == 0)
             {
-                responseAction.queue();
+                responseAction.queue(ignored -> { }, onFailure);
                 return;
             }
             responseAction.addComponents(response.components()).queue(message -> {
                 Cache.getDatabaseSource().trackRanCommandReply(message, event.getAuthor());
                 Cache.getDatabaseSource().queueDisabling(message);
-            });
+            }, onFailure);
         }
 
 

@@ -4,6 +4,7 @@ import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEve
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
+import wtf.beatrice.hidekobot.util.CommandErrors;
 import wtf.beatrice.hidekobot.util.CommandExecutor;
 
 import java.util.LinkedList;
@@ -44,8 +45,8 @@ public class SlashCommandListener extends ListenerAdapter
         SlashCommand command = registeredCommands.get(commandName);
         if (command == null) return;
 
-
-        if (!executor.tryExecute(commandName, () -> command.runSlashCommand(event)))
-            event.reply("The bot is busy. Please try again shortly.").setEphemeral(true).queue();
+        if (!executor.tryExecute(commandName, () -> CommandErrors.run(() -> command.runSlashCommand(event),
+                CommandErrors.forInteraction(commandName, event))))
+            event.reply(CommandErrors.BUSY).setEphemeral(true).queue();
     }
 }

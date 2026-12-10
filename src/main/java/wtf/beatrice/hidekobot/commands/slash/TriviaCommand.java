@@ -9,6 +9,7 @@ import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
+import wtf.beatrice.hidekobot.util.CommandErrors;
 
 public class TriviaCommand extends SlashCommandImpl
 {
@@ -44,16 +45,17 @@ public class TriviaCommand extends SlashCommandImpl
         // if we got here, this might take a bit
         event.deferReply().queue();
         MessageResponse response = Trivia.generateMainScreen();
+        var onFailure = CommandErrors.forInteraction("trivia", event);
 
         if (response.content() != null)
         {
-            event.getHook().editOriginal(response.content()).queue();
+            event.getHook().editOriginal(response.content()).queue(ignored -> { }, onFailure);
             return;
         }
         event.getHook().editOriginalEmbeds(response.embed()).setComponents(response.components()).queue(message ->
         {
             Cache.getDatabaseSource().trackRanCommandReply(message, event.getUser());
             Cache.getDatabaseSource().queueDisabling(message);
-        });
+        }, onFailure);
     }
 }
