@@ -2,29 +2,41 @@ package wtf.beatrice.hidekobot.runnables;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wtf.beatrice.hidekobot.Cache;
+import wtf.beatrice.hidekobot.integrations.RandomOrgClient;
 import wtf.beatrice.hidekobot.util.RandomUtil;
 
-/**
- * This runnable pulls a random seed from random.org and used it to feed a SecureRandom,
- * if the integration is enabled.
- * <br/>
- * This is necessary since we are not directly accessing random.org for each random number we
- * need, and thus, only the seed is random - not the algorithm applied to it to compute the numbers.
- */
-public class RandomOrgSeedTask implements Runnable
-{
+import java.io.IOException;
 
+/** Periodically supplements secure local randomness without putting network I/O on the command path. */
+public final class RandomOrgSeedTask implements Runnable
+{
     private static final Logger LOGGER = LoggerFactory.getLogger(RandomOrgSeedTask.class);
+    private final RandomOrgClient client;
+    private Long nextAllowedRequest;
+
+    public RandomOrgSeedTask(RandomOrgClient client)
+    {
+        this.client = client;
+    }
 
     @Override
     public void run()
     {
-        if (RandomUtil.isRandomOrgKeyValid())
+        if (nextAllowedRequest != null && nextAllowedRequest - System.nanoTime() > 0) return;
+        try
         {
-            if (Cache.isVerbose()) LOGGER.info("Updating Random seed from random.org...");
-            RandomUtil.initRandomOrg();
-            if (Cache.isVerbose()) LOGGER.info("Random.org seed updated!");
+            var seed = client.requestSeed();
+            nextAllowedRequest = System.nanoTime() + seed.advisoryDelay().toNanos();
+            RandomUtil.addRandomOrgSeed(seed.bytes());
+            LOGGER.debug("Refreshed Random.org entropy");
+        } catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+        } catch (IOException e)
+        {
+            RandomUtil.randomOrgRefreshFailed();
+            String status = e instanceof RandomOrgClient.ProviderException ? e.getMessage() : e.getClass().getSimpleName();
+            LOGGER.warn("Could not refresh Random.org entropy ({}); local generator remains available", status);
         }
     }
 }

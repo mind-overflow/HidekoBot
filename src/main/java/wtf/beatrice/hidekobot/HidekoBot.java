@@ -15,6 +15,7 @@ import wtf.beatrice.hidekobot.commands.slash.*;
 import wtf.beatrice.hidekobot.datasources.ConfigurationSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.datasources.PropertiesSource;
+import wtf.beatrice.hidekobot.integrations.RandomOrgClient;
 import wtf.beatrice.hidekobot.listeners.*;
 import wtf.beatrice.hidekobot.runnables.ExpiredMessageTask;
 import wtf.beatrice.hidekobot.runnables.HeartBeatTask;
@@ -203,8 +204,12 @@ public class HidekoBot
         schedule(scheduler, "message expiration", new ExpiredMessageTask(), 5, 5);
         schedule(scheduler, "presence", new StatusUpdateTask(), 0, 300);
         schedule(INTEGRATIONS, "heartbeat", new HeartBeatTask(), 10, 30);
-        if (RandomUtil.isRandomOrgKeyValid())
-            schedule(INTEGRATIONS, "Random.org seed", new RandomOrgSeedTask(), 0, 900);
+        String randomOrgKey = Cache.getRandomOrgApiKey();
+        if (RandomUtil.isRandomOrgConfigured(randomOrgKey))
+        {
+            RandomUtil.awaitRandomOrgSeed();
+            schedule(INTEGRATIONS, "Random.org seed", new RandomOrgSeedTask(new RandomOrgClient(randomOrgKey.strip())), 0, 900);
+        }
     }
 
     private static void schedule(ScheduledExecutorService scheduler, String name, Runnable task,

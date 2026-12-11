@@ -1,0 +1,168 @@
+package wtf.beatrice.hidekobot.integrations;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import org.json.JSONObject;
+import org.junit.jupiter.api.Test;
+import wtf.beatrice.hidekobot.util.RandomUtil;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RandomOrgClientTest
+{
+    @Test
+    void requestsOneBlobAndValidatesReturnedEntropy() throws Exception
+    {
+        byte[] expected = new byte[160];
+        expected[1] = 42;
+        var received = new AtomicReference<JSONObject>();
+        var method = new AtomicReference<String>();
+        var server = server(exchange -> {
+            method.set(exchange.getRequestMethod());
+            received.set(new JSONObject(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+            reply(exchange, 200, seedResponse(expected, 2500));
+        });
+        try
+        {
+            var seed = client(server, Duration.ofSeconds(5)).requestSeed();
+            assertArrayEquals(expected, seed.bytes());
+            assertEquals(Duration.ofMillis(2500), seed.advisoryDelay());
+            assertEquals("POST", method.get());
+            assertEquals("generateBlobs", received.get().getString("method"));
+            var params = received.get().getJSONObject("params");
+            assertEquals("test-key-not-a-secret", params.getString("apiKey"));
+            assertEquals(1, params.getInt("n"));
+            assertEquals(1280, params.getInt("size"));
+            assertEquals("base64", params.getString("format"));
+        } finally
+        {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void rejectsHttpErrorsMalformedPayloadsAndWrongBlobSizes() throws Exception
+    {
+        var server = server(exchange -> reply(exchange, 429, "provider error"));
+        try
+        {
+            var failure = assertThrows(RandomOrgClient.ProviderException.class, client(server, Duration.ofSeconds(5))::requestSeed);
+            assertEquals("HTTP 429", failure.getMessage());
+        } finally
+        {
+            server.stop(0);
+        }
+        for (String body : List.of("not JSON", seedResponse(new byte[159], 0), "x".repeat(17 * 1024)))
+        {
+            var broken = server(exchange -> reply(exchange, 200, body));
+            try
+            {
+                assertThrows(IOException.class, client(broken, Duration.ofSeconds(5))::requestSeed);
+            } finally
+            {
+                broken.stop(0);
+            }
+        }
+    }
+
+    @Test
+    void reportsProviderErrorCodeWithoutEchoingProviderText() throws Exception
+    {
+        var server = server(exchange -> reply(exchange, 200,
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":400,\"message\":\"private response text\"}}"));
+        try
+        {
+            var failure = assertThrows(RandomOrgClient.ProviderException.class, client(server, Duration.ofSeconds(5))::requestSeed);
+            assertEquals("JSON-RPC error 400", failure.getMessage());
+        } finally
+        {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void cancelsRequestWhenServerStallsAfterSendingHeaders() throws Exception
+    {
+        var bodyStarted = new CountDownLatch(1);
+        var releaseServer = new CountDownLatch(1);
+        var server = server(exchange -> {
+            try (exchange)
+            {
+                exchange.sendResponseHeaders(200, 200);
+                exchange.getResponseBody().write('{');
+                exchange.getResponseBody().flush();
+                bodyStarted.countDown();
+                releaseServer.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try
+        {
+            assertTimeoutPreemptively(Duration.ofSeconds(6), () -> {
+                assertThrows(HttpTimeoutException.class, client(server, Duration.ofSeconds(2))::requestSeed);
+                assertTrue(bodyStarted.await(1, TimeUnit.SECONDS));
+            });
+        } finally
+        {
+            releaseServer.countDown();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void localGeneratorNeedsNoProviderAndHandlesExtremeBounds()
+    {
+        assertFalse(RandomUtil.isRandomOrgConfigured(" 00000000-0000-0000-0000-000000000000 "));
+        assertFalse(RandomUtil.isRandomOrgConfigured(null));
+        assertTrue(RandomUtil.isRandomOrgConfigured("test-key-not-a-secret"));
+        assertEquals(Integer.MAX_VALUE, RandomUtil.getRandomNumber(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        RandomUtil.getRandomNumber(Integer.MAX_VALUE, Integer.MIN_VALUE);
+        int result = RandomUtil.getRandomNumber(7, 6);
+        assertTrue(result == 6 || result == 7);
+    }
+
+    private static HttpServer server(HttpHandler handler) throws IOException
+    {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/invoke", handler);
+        server.start();
+        return server;
+    }
+
+    private static RandomOrgClient client(HttpServer server, Duration timeout)
+    {
+        return new RandomOrgClient("test-key-not-a-secret", URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/invoke"), timeout);
+    }
+
+    private static String seedResponse(byte[] seed, int waitMillis)
+    {
+        return new JSONObject().put("jsonrpc", "2.0").put("id", 1).put("result", new JSONObject()
+                .put("advisoryDelay", waitMillis).put("random", new JSONObject().put("data", List.of(Base64.getEncoder().encodeToString(seed)))))
+                .toString();
+    }
+
+    private static void reply(HttpExchange exchange, int status, String body) throws IOException
+    {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        try (exchange)
+        {
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
+        }
+    }
+}

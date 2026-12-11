@@ -76,14 +76,13 @@ public class BotInfo
         embedBuilder.addField("Slash commands", slashCommandsInfo, true);
 
         // random.org integration field
-        String randomOrgInfo;
-        if (RandomUtil.isRandomOrgKeyValid())
+        String randomOrgInfo = switch (RandomUtil.randomOrgStatus())
         {
-            randomOrgInfo = "✅ connected";
-        } else
-        {
-            randomOrgInfo = "❌ disabled";
-        }
+            case DISABLED -> "❌ disabled";
+            case WAITING -> "⏳ waiting for first seed";
+            case SEEDED -> "✅ entropy refreshed";
+            case REFRESH_FAILED -> "⚠️ refresh failed; rolls still available";
+        };
         embedBuilder.addField("Random.org", randomOrgInfo, true);
 
         // commands count fields

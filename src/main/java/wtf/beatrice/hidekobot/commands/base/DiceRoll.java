@@ -40,6 +40,7 @@ public final class DiceRoll
             return new MessageResponse(e.getMessage(), null);
         }
 
+        boolean randomOrgSeeded = RandomUtil.randomOrgStatus() == RandomUtil.RandomOrgStatus.SEEDED;
         StringBuilder values = new StringBuilder();
         int totalRolls = 0;
         int total = 0;
@@ -63,7 +64,7 @@ public final class DiceRoll
         EmbedBuilder embed = new EmbedBuilder()
                 .setColor(Cache.getBotColor()).setAuthor(author.getEffectiveName(), null, author.getEffectiveAvatarUrl())
                 .setTitle("Dice Roll");
-        if (RandomUtil.isRandomOrgKeyValid()) embed.setFooter("Seed provided by random.org");
+        if (randomOrgSeeded) embed.setFooter("Entropy supplemented by Random.org");
         String rolls = totalRolls == 1 ? "roll" : "rolls";
         embed.addField("🎲 Rolls", values.toString(), false);
         embed.addField("✨ Total", totalRolls + " " + rolls + ": " + total, false);
