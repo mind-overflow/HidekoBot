@@ -1,0 +1,605 @@
+{
+  "autocomplete": [
+    "avatar",
+    "banner"
+  ],
+  "prefix": {
+    "hi": {
+      "permissions": [],
+      "usage": "",
+      "description": "Get pinged by the bot.",
+      "rawArguments": false,
+      "category": "FUN",
+      "labels": [
+        "hi",
+        "hello",
+        "heya"
+      ]
+    },
+    "clear": {
+      "permissions": ["MESSAGE_MANAGE"],
+      "usage": "[amount]",
+      "description": "Clear the current channel's chat history.",
+      "rawArguments": false,
+      "category": "MODERATION",
+      "labels": ["clear"]
+    },
+    "banner": {
+      "permissions": [],
+      "usage": "[mentioned user] [resolution]",
+      "description": "Get someone's profile banner, or your own.",
+      "rawArguments": false,
+      "category": "TOOLS",
+      "labels": ["banner"]
+    },
+    "trivia": {
+      "permissions": [],
+      "usage": "",
+      "description": "Start a Trivia session and play with others!",
+      "rawArguments": false,
+      "category": "FUN",
+      "labels": ["trivia"]
+    },
+    "say": {
+      "permissions": ["MESSAGE_MANAGE"],
+      "usage": "<text>",
+      "description": "Make the bot say something for you.",
+      "rawArguments": true,
+      "category": "TOOLS",
+      "labels": ["say"]
+    },
+    "avatar": {
+      "permissions": [],
+      "usage": "[mentioned user] [resolution]",
+      "description": "Get someone's avatar, or your own. You can additionally specify a resolution.",
+      "rawArguments": false,
+      "category": "TOOLS",
+      "labels": ["avatar"]
+    },
+    "lovecalc": {
+      "permissions": [],
+      "usage": "<person 1> [person 2]",
+      "description": "Calculate how much two people love each other. You can mention two people or just one.",
+      "rawArguments": false,
+      "category": "FUN",
+      "labels": [
+        "lovecalc",
+        "lovecalculator",
+        "lc"
+      ]
+    },
+    "coinflip": {
+      "permissions": [],
+      "usage": "",
+      "description": "Flip a coin.",
+      "rawArguments": false,
+      "category": "FUN",
+      "labels": [
+        "coinflip",
+        "flip",
+        "flipcoin"
+      ]
+    },
+    "ban": {
+      "permissions": ["BAN_MEMBERS"],
+      "usage": "<mentioned user> [reason]",
+      "description": "Ban the mentioned user.",
+      "rawArguments": false,
+      "category": "MODERATION",
+      "labels": ["ban"]
+    },
+    "timeout": {
+      "permissions": ["MODERATE_MEMBERS"],
+      "usage": "<mentioned user> <duration> [reason]",
+      "description": "Timeout the mentioned user.",
+      "rawArguments": false,
+      "category": "MODERATION",
+      "labels": ["timeout"]
+    },
+    "help": {
+      "permissions": [],
+      "usage": "[command]",
+      "description": "Get general help on the bot. Specify a command if you want specific help about that command.",
+      "rawArguments": false,
+      "category": "TOOLS",
+      "labels": ["help"]
+    },
+    "8ball": {
+      "permissions": [],
+      "usage": "<question>",
+      "description": "Ask a question to the Magic Ball.",
+      "rawArguments": false,
+      "category": "FUN",
+      "labels": [
+        "8ball",
+        "8b",
+        "eightball",
+        "magicball"
+      ]
+    },
+    "kick": {
+      "permissions": ["KICK_MEMBERS"],
+      "usage": "<mentioned user> [reason]",
+      "description": "Kick the mentioned user from the guild.",
+      "rawArguments": false,
+      "category": "MODERATION",
+      "labels": ["kick"]
+    },
+    "urban": {
+      "permissions": [],
+      "usage": "<query>",
+      "description": "Look something up in the Urban Dictionary.",
+      "rawArguments": false,
+      "category": "FUN",
+      "labels": [
+        "urban",
+        "urbandictionary",
+        "ud"
+      ]
+    },
+    "botinfo": {
+      "permissions": [],
+      "usage": "",
+      "description": "Get general info about the bot.",
+      "rawArguments": false,
+      "category": "TOOLS",
+      "labels": [
+        "botinfo",
+        "info"
+      ]
+    },
+    "alias": {
+      "permissions": [],
+      "usage": "<command>",
+      "description": "See other command aliases.",
+      "rawArguments": false,
+      "category": "TOOLS",
+      "labels": [
+        "alias",
+        "aliases"
+      ]
+    },
+    "invite": {
+      "permissions": [],
+      "usage": "",
+      "description": "Get the bot's invite link.",
+      "rawArguments": false,
+      "category": "MODERATION",
+      "labels": ["invite"]
+    },
+    "diceroll": {
+      "permissions": [],
+      "usage": "[dice size] [rolls]",
+      "description": "Roll dice. You can roll multiple dice at the same time.\nExamples:\n - `d8 10` to roll an 8-sided die 10 times.\n - `d12 3 d5 10` to roll a 12-sided die 3 times, and then a 5-sided die 10 times.\n - `30` to roll a standard 6-sided die 30 times.\n - `d10` to roll a 10-sided die once.\n",
+      "rawArguments": false,
+      "category": "FUN",
+      "labels": [
+        "diceroll",
+        "droll",
+        "roll"
+      ]
+    }
+  },
+  "slash": {
+    "die": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "die",
+      "options": [],
+      "description": "Stop the bot's process.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": "0",
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "ping": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "ping",
+      "options": [],
+      "description": "Test if the bot is responsive.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "clear": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "clear",
+      "options": [{
+        "min_value": 1,
+        "name_localizations": {},
+        "autocomplete": false,
+        "name": "amount",
+        "description": "The amount of recent messages to delete.",
+        "description_localizations": {},
+        "type": 4,
+        "required": false,
+        "max_value": 1000
+      }],
+      "description": "Clear the current channel's chat.",
+      "description_localizations": {},
+      "contexts": ["0"],
+      "default_member_permissions": "8192",
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "banner": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "banner",
+      "options": [
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "user",
+          "description": "User you want to grab the banner of.",
+          "description_localizations": {},
+          "type": 6,
+          "required": false
+        },
+        {
+          "name_localizations": {},
+          "autocomplete": true,
+          "name": "size",
+          "description": "The size of the returned image.",
+          "description_localizations": {},
+          "type": 4,
+          "required": false
+        }
+      ],
+      "description": "Get someone's profile banner.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "trivia": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "trivia",
+      "options": [],
+      "description": "Start a Trivia session and play with others!",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "say": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "say",
+      "options": [{
+        "name_localizations": {},
+        "autocomplete": false,
+        "name": "text",
+        "description": "The message to send.",
+        "description_localizations": {},
+        "type": 3,
+        "required": true
+      }],
+      "description": "Make the bot say something.",
+      "description_localizations": {},
+      "contexts": ["0"],
+      "default_member_permissions": "8192",
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "avatar": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "avatar",
+      "options": [
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "user",
+          "description": "User you want to grab the avatar of.",
+          "description_localizations": {},
+          "type": 6,
+          "required": false
+        },
+        {
+          "name_localizations": {},
+          "autocomplete": true,
+          "name": "size",
+          "description": "The size of the returned image.",
+          "description_localizations": {},
+          "type": 4,
+          "required": false
+        }
+      ],
+      "description": "Get someone's profile picture.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "lovecalc": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "lovecalc",
+      "options": [
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "first",
+          "description": "The first person to account for",
+          "description_localizations": {},
+          "type": 9,
+          "required": true
+        },
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "second",
+          "description": "The second person to account for",
+          "description_localizations": {},
+          "type": 9,
+          "required": false
+        }
+      ],
+      "description": "Calculate how much two people love each other.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "coinflip": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "coinflip",
+      "options": [],
+      "description": "Flip a coin and get head or tails.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "ban": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "ban",
+      "options": [
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "target",
+          "description": "The member user to ban.",
+          "description_localizations": {},
+          "type": 6,
+          "required": true
+        },
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "reason",
+          "description": "The reason for the punishment.",
+          "description_localizations": {},
+          "type": 3,
+          "required": false
+        }
+      ],
+      "description": "Ban someone from the guild.",
+      "description_localizations": {},
+      "contexts": ["0"],
+      "default_member_permissions": "4",
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "timeout": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "timeout",
+      "options": [
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "target",
+          "description": "The member user to time out.",
+          "description_localizations": {},
+          "type": 6,
+          "required": true
+        },
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "duration",
+          "description": "The duration of the timeout.",
+          "description_localizations": {},
+          "type": 3,
+          "required": true
+        },
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "reason",
+          "description": "The reason for the punishment.",
+          "description_localizations": {},
+          "type": 3,
+          "required": false
+        }
+      ],
+      "description": "Timeout someone in the guild.",
+      "description_localizations": {},
+      "contexts": ["0"],
+      "default_member_permissions": "1099511627776",
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "help": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "help",
+      "options": [],
+      "description": "Get general help on the bot.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "8ball": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "8ball",
+      "options": [{
+        "name_localizations": {},
+        "autocomplete": false,
+        "name": "question",
+        "description": "The question to ask.",
+        "description_localizations": {},
+        "type": 3,
+        "required": true
+      }],
+      "description": "Ask a question to the magic ball.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "kick": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "kick",
+      "options": [
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "target",
+          "description": "The member user to kick.",
+          "description_localizations": {},
+          "type": 6,
+          "required": true
+        },
+        {
+          "name_localizations": {},
+          "autocomplete": false,
+          "name": "reason",
+          "description": "The reason for the punishment.",
+          "description_localizations": {},
+          "type": 3,
+          "required": false
+        }
+      ],
+      "description": "Kick someone from the guild.",
+      "description_localizations": {},
+      "contexts": ["0"],
+      "default_member_permissions": "2",
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "urban": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "urban",
+      "options": [{
+        "name_localizations": {},
+        "autocomplete": false,
+        "name": "term",
+        "description": "The term to look up",
+        "description_localizations": {},
+        "type": 3,
+        "required": true
+      }],
+      "description": "Look up a term on Urban Dictionary.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "botinfo": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "botinfo",
+      "options": [],
+      "description": "Get info about the bot.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "invite": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "invite",
+      "options": [],
+      "description": "Get an invite link for the bot.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    },
+    "diceroll": {
+      "name_localizations": {},
+      "nsfw": false,
+      "name": "diceroll",
+      "options": [{
+        "name_localizations": {},
+        "autocomplete": false,
+        "name": "query",
+        "description": "The dice to roll.",
+        "description_localizations": {},
+        "type": 3,
+        "required": false
+      }],
+      "description": "Roll dice. You can roll multiple dice at the same time.",
+      "description_localizations": {},
+      "contexts": [
+        "0",
+        "1"
+      ],
+      "default_member_permissions": null,
+      "type": 1,
+      "integration_types": ["0"]
+    }
+  }
+}
