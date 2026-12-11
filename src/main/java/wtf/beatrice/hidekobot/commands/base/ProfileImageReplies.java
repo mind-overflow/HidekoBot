@@ -15,7 +15,7 @@ public final class ProfileImageReplies
         var user = event.getOption("user", event.getUser(), OptionMapping::getAsUser);
         int size = ProfileImage.parseResolution(event.getOption("size", (long) ProfileImage.DEFAULT_SIZE, OptionMapping::getAsLong));
         var onFailure = CommandErrors.forInteraction(event.getName(), event);
-        if (type == ImageType.AVATAR)
+        if (type == ImageType.AVATAR && user.getAvatar() == null)
         {
             event.replyEmbeds(ProfileImage.buildResponse(size, user, type).embed()).queue(ignored -> { }, onFailure);
             return;

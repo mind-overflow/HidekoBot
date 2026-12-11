@@ -7,17 +7,21 @@ import net.dv8tion.jda.api.utils.ImageProxy;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 
 public final class ProfileImage
 {
     public static final List<Integer> SUPPORTED_SIZES = List.of(16, 32, 64, 128, 256, 512, 1024, 2048, 4096);
     public static final int DEFAULT_SIZE = 512;
     private static final long PROFILE_TIMEOUT_SECONDS = 5;
+    private static final CdnImageSize CDN_SIZE = new CdnImageSize();
 
     private ProfileImage() { }
 
@@ -34,6 +38,11 @@ public final class ProfileImage
 
     public static MessageResponse buildResponse(int resolution, User user, ImageType type)
     {
+        return buildResponse(resolution, user, type, CDN_SIZE::maxDimension);
+    }
+
+    static MessageResponse buildResponse(int resolution, User user, ImageType type, Function<String, OptionalInt> probe)
+    {
         EmbedBuilder embed = new EmbedBuilder().setColor(Cache.getBotColor()).setTitle(type.title)
                 .addField("User", user.getAsMention(), false);
         ImageProxy image = type == ImageType.AVATAR ? user.getAvatar() : loadProfile(user).getBanner();
@@ -46,20 +55,46 @@ public final class ProfileImage
                     .addField("Image", "Default Discord avatar (fixed size)", false).build());
         }
 
-        embed.setImage(image.getUrl(resolution))
-                .addField("Requested CDN size", resolution + " px", false)
-                .addField("Available resolutions", formatSizeLinks(image), false);
+        int ceiling = SUPPORTED_SIZES.getLast();
+        String source = image.getUrl(ceiling);
+        OptionalInt measured = probe.apply(source);
+        if (measured.isEmpty())
+        {
+            embed.setImage(image.getUrl(resolution)).addField("Requested CDN size", resolution + " px", false)
+                    .addField("Available resolutions", "Could not verify available sizes.", false);
+            return new MessageResponse(null, embed.build());
+        }
+
+        int maxSize = Math.min(ceiling, measured.getAsInt());
+        int displayed = Math.min(resolution, maxSize);
+        String requested = resolution + " px" + (displayed < resolution ? " (showing " + displayed + " px)" : "");
+        embed.setImage(sizeUrl(image, source, displayed))
+                .addField("Requested CDN size", requested, false)
+                .addField("Available resolutions", formatSizeLinks(image, source, maxSize), false);
         return new MessageResponse(null, embed.build());
     }
 
-    private static String formatSizeLinks(ImageProxy image)
+    private static String sizeUrl(ImageProxy image, String source, int size)
     {
-        var links = SUPPORTED_SIZES.stream().map(size -> "[" + size + "px](" + image.getUrl(size) + ")").toList();
+        return SUPPORTED_SIZES.contains(size) ? image.getUrl(size) : source;
+    }
+
+    private static String formatSizeLinks(ImageProxy image, String source, int maxSize)
+    {
+        var sizes = new ArrayList<Integer>();
+        for (int size : SUPPORTED_SIZES)
+            if (size <= maxSize) sizes.add(size);
+        // A non-power-of-two source can be served at its native size but is not a valid CDN size parameter.
+        if (!SUPPORTED_SIZES.contains(maxSize)) sizes.add(maxSize);
+        var links = sizes.stream().map(size -> "[" + size + "px](" + sizeUrl(image, source, size) + ")").toList();
         String separated = String.join(" | ", links);
-        // Share the bold markers, then progressively remove styling if long CDN URLs need the space.
         if (separated.length() + 4 <= MessageEmbed.VALUE_MAX_LENGTH) return "**" + separated + "**";
         if (separated.length() <= MessageEmbed.VALUE_MAX_LENGTH) return separated;
-        return String.join("| ", links);
+        String compact = String.join("| ", links);
+        if (compact.length() <= MessageEmbed.VALUE_MAX_LENGTH) return compact;
+        // Animated URLs can be longer. Keep every verified size in one field, linking the largest one.
+        var labels = sizes.stream().map(size -> size + "px").toList();
+        return String.join(" | ", labels.subList(0, labels.size() - 1)) + " | " + links.getLast();
     }
 
     private static User.Profile loadProfile(User user)
