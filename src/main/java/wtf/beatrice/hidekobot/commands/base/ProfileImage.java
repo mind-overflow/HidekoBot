@@ -1,6 +1,7 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.utils.ImageProxy;
 import wtf.beatrice.hidekobot.Cache;
@@ -11,7 +12,6 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.stream.Collectors;
 
 public final class ProfileImage
 {
@@ -46,12 +46,20 @@ public final class ProfileImage
                     .addField("Image", "Default Discord avatar (fixed size)", false).build());
         }
 
-        String links = SUPPORTED_SIZES.stream().map(size -> "**[" + size + "px](" + image.getUrl(size) + ")**")
-                .collect(Collectors.joining(" | "));
-        // Unlike an embed field, the description has room for all nine full CDN URLs.
-        embed.setDescription("**Available resolutions**\n" + links)
-                .setImage(image.getUrl(resolution)).addField("Requested CDN size", resolution + " px", false);
+        embed.setImage(image.getUrl(resolution))
+                .addField("Requested CDN size", resolution + " px", false)
+                .addField("Available resolutions", formatSizeLinks(image), false);
         return new MessageResponse(null, embed.build());
+    }
+
+    private static String formatSizeLinks(ImageProxy image)
+    {
+        var links = SUPPORTED_SIZES.stream().map(size -> "[" + size + "px](" + image.getUrl(size) + ")").toList();
+        String separated = String.join(" | ", links);
+        // Share the bold markers, then progressively remove styling if long CDN URLs need the space.
+        if (separated.length() + 4 <= MessageEmbed.VALUE_MAX_LENGTH) return "**" + separated + "**";
+        if (separated.length() <= MessageEmbed.VALUE_MAX_LENGTH) return separated;
+        return String.join("| ", links);
     }
 
     private static User.Profile loadProfile(User user)

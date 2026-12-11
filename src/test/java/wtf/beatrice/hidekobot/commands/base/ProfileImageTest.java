@@ -17,7 +17,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -30,13 +29,14 @@ class ProfileImageTest
     void customAvatarUsesOnlyUserDataAndSupportsAllCdnSizes()
     {
         var user = user();
-        var image = new ImageProxy("https://cdn.discordapp.com/avatars/123456789012345678/a_1234567890abcdef1234567890abcdef.gif");
+        var image = new ImageProxy("https://cdn.discordapp.com/avatars/12345678901234567890/a_1234567890abcdef1234567890abcdef.gif");
         when(user.getAvatar()).thenReturn(image);
 
         var embed = ProfileImage.buildResponse(4096, user, AVATAR).embed();
 
         assertTrue(embed.getImage().getUrl().endsWith(".gif?size=4096"));
-        assertSingleResolutionList(embed, image);
+        String links = assertSingleResolutionList(embed, image);
+        assertEquals(String.join("| ", sizeLinks(image)), links);
         verify(user, never()).retrieveProfile();
     }
 
@@ -100,7 +100,7 @@ class ProfileImageTest
         var embed = ProfileImage.buildResponse(512, user, BANNER).embed();
 
         assertEquals(image.getUrl(512), embed.getImage().getUrl());
-        assertSingleResolutionList(embed, image);
+        assertEquals("**" + String.join(" | ", sizeLinks(image)) + "**", assertSingleResolutionList(embed, image));
     }
 
     @Test
@@ -130,13 +130,21 @@ class ProfileImageTest
         assertEquals(512, ProfileImageReplies.prefixSize(new String[]{"<@42>"}));
     }
 
-    private static void assertSingleResolutionList(MessageEmbed embed, ImageProxy image)
+    private static String assertSingleResolutionList(MessageEmbed embed, ImageProxy image)
     {
-        String expected = List.of(16, 32, 64, 128, 256, 512, 1024, 2048, 4096).stream()
-                .map(size -> "**[" + size + "px](" + image.getUrl(size) + ")**").collect(Collectors.joining(" | "));
-        assertTrue(expected.length() > MessageEmbed.VALUE_MAX_LENGTH);
-        assertEquals("**Available resolutions**\n" + expected, embed.getDescription());
-        assertEquals(List.of("User", "Requested CDN size"), embed.getFields().stream().map(MessageEmbed.Field::getName).toList());
+        assertNull(embed.getDescription());
+        assertEquals(List.of("User", "Requested CDN size", "Available resolutions"),
+                embed.getFields().stream().map(MessageEmbed.Field::getName).toList());
+        String links = embed.getFields().getLast().getValue();
+        assertTrue(links.length() <= MessageEmbed.VALUE_MAX_LENGTH);
+        for (String expected : sizeLinks(image)) assertTrue(links.contains(expected), expected);
+        return links;
+    }
+
+    private static List<String> sizeLinks(ImageProxy image)
+    {
+        return List.of(16, 32, 64, 128, 256, 512, 1024, 2048, 4096).stream()
+                .map(size -> "[" + size + "px](" + image.getUrl(size) + ")").toList();
     }
 
     private static User user()
