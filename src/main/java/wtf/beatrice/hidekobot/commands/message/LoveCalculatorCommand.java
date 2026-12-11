@@ -1,14 +1,11 @@
 package wtf.beatrice.hidekobot.commands.message;
 
 import net.dv8tion.jda.api.Permission;
-import net.dv8tion.jda.api.entities.IMentionable;
-import net.dv8tion.jda.api.entities.Mentions;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import wtf.beatrice.hidekobot.HidekoBot;
 import wtf.beatrice.hidekobot.commands.base.LoveCalculator;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
@@ -65,9 +62,7 @@ public class LoveCalculatorCommand implements MessageCommand
     public void runCommand(MessageReceivedEvent event, String label, String[] args)
     {
 
-        Mentions mentionsObj = event.getMessage().getMentions();
-        List<IMentionable> mentions = mentionsObj.getMentions();
-
+        List<User> mentions = event.getMessage().getMentions().getUsers();
 
         if (args.length == 0 || mentions.isEmpty())
         {
@@ -77,19 +72,8 @@ public class LoveCalculatorCommand implements MessageCommand
             return;
         }
 
-        User user1, user2;
-
-        String mentionedUserId = mentions.get(0).getId();
-        user1 = HidekoBot.getAPI().retrieveUserById(mentionedUserId).complete();
-
-        if (mentions.size() == 1)
-        {
-            user2 = event.getAuthor();
-        } else
-        {
-            mentionedUserId = mentions.get(1).getId();
-            user2 = HidekoBot.getAPI().retrieveUserById(mentionedUserId).complete();
-        }
+        User user1 = mentions.getFirst();
+        User user2 = mentions.size() == 1 ? event.getAuthor() : mentions.get(1);
 
         MessageEmbed embed = LoveCalculator.buildEmbedAndCacheResult(event.getAuthor(), user1, user2);
         event.getChannel().sendMessageEmbeds(embed).queue();

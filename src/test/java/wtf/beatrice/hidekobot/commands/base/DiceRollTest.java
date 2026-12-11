@@ -17,7 +17,7 @@ class DiceRollTest
     void preservesTheDocumentedSyntaxAndDefaultsToOneSixSidedDie()
     {
         var user = mock(User.class);
-        when(user.getAsTag()).thenReturn("player");
+        when(user.getEffectiveName()).thenReturn("Player display name");
         var sizes = new ArrayList<Integer>();
         var result = DiceRoll.buildResponse(user, new String[]{"d8", "2", "d12", "d5", "3"}, sides -> {
             sizes.add(sides);
@@ -25,6 +25,7 @@ class DiceRollTest
         });
         assertEquals(List.of(8, 8, 12, 5, 5, 5), sizes);
         assertEquals("6 rolls: 43", result.embed().getFields().getLast().getValue());
+        assertEquals("Player display name", result.embed().getAuthor().getName());
         var standard = DiceRoll.buildResponse(user, new String[0], sides -> sides);
         assertEquals("1 roll: 6", standard.embed().getFields().getLast().getValue());
     }
@@ -33,7 +34,7 @@ class DiceRollTest
     void capsTheTotalEvenWhenTheLastGroupHasAnImplicitSingleRoll()
     {
         var user = mock(User.class);
-        when(user.getAsTag()).thenReturn("player");
+        when(user.getEffectiveName()).thenReturn("player");
         var accepted = DiceRoll.buildResponse(user, new String[]{"d1", "100", "100"}, sides -> 1);
         assertEquals("200 rolls: 200", accepted.embed().getFields().getLast().getValue());
         for (String last : List.of("1", "d2"))

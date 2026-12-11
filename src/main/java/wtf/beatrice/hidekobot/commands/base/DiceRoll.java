@@ -61,7 +61,7 @@ public final class DiceRoll
         }
 
         EmbedBuilder embed = new EmbedBuilder()
-                .setColor(Cache.getBotColor()).setAuthor(author.getAsTag(), null, author.getAvatarUrl())
+                .setColor(Cache.getBotColor()).setAuthor(author.getEffectiveName(), null, author.getEffectiveAvatarUrl())
                 .setTitle("Dice Roll");
         if (RandomUtil.isRandomOrgKeyValid()) embed.setFooter("Seed provided by random.org");
         String rolls = totalRolls == 1 ? "roll" : "rolls";

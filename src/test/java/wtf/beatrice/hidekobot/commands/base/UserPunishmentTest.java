@@ -66,7 +66,9 @@ class UserPunishmentTest
         when(channel.isDetached()).thenReturn(detached);
         when(moderator.getGuild()).thenReturn(guild);
         when(moderator.getUser()).thenReturn(moderatorUser);
-        when(moderatorUser.getAsTag()).thenReturn("moderator");
+        when(moderatorUser.getName()).thenReturn("moderator");
+        when(moderatorUser.getEffectiveName()).thenReturn("Moderator Display Name");
+        when(moderator.getId()).thenReturn("10");
         when(moderatorUser.getAsMention()).thenReturn("<@10>");
         when(target.getAsMention()).thenReturn("<@20>");
         when(moderator.hasPermission(Permission.BAN_MEMBERS)).thenReturn(true);
@@ -80,7 +82,7 @@ class UserPunishmentTest
 
         UserPunishment.handle(event, BAN);
 
-        verify(action).reason("[moderator] Repeated spam");
+        verify(action).reason("[moderator (10)] Repeated spam");
         verify(action).complete();
     }
 

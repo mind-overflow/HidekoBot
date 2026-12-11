@@ -101,7 +101,7 @@ class UrbanDictionaryPaginationTest
     {
         var user = mock(User.class);
         when(user.getId()).thenReturn("42");
-        when(user.getAsTag()).thenReturn("reader");
+        when(user.getEffectiveName()).thenReturn("reader");
         return user;
     }
 

@@ -25,14 +25,13 @@ public class BotInfo
         embedBuilder.setTitle(Cache.getBotName());
 
         // thumbnail
-        String botAvatarUrl = HidekoBot.getAPI().getSelfUser().getAvatarUrl();
-        if (botAvatarUrl != null) embedBuilder.setThumbnail(botAvatarUrl);
+        embedBuilder.setThumbnail(HidekoBot.getAPI().getSelfUser().getEffectiveAvatarUrl());
 
         // help field
         long ownerId = Cache.getBotOwnerId();
         String prefix = Cache.getBotPrefix();
         embedBuilder.addField("Getting started",
-                "This instance is run by <@" + ownerId + ">.\n" +
+                (ownerId == 0 ? "" : "This instance is run by <@" + Long.toUnsignedString(ownerId) + ">.\n") +
                         "Type `/help` for help! The bot prefix is `" + prefix + "`.",
                 false);
 
@@ -67,7 +66,7 @@ public class BotInfo
 
         // slash commands info field
         String slashCommandsInfo;
-        if (Cache.getMessageCommandListener() == null)
+        if (Cache.getSlashCommandListener() == null)
             slashCommandsInfo = "❌ disabled";
         else
         {

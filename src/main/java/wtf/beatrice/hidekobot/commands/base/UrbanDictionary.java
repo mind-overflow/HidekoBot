@@ -59,7 +59,7 @@ public final class UrbanDictionary
         if (!entry.date().isBlank()) submission += " on " + entry.date().strip();
         MessageEmbed embed = new EmbedBuilder().setColor(Cache.getBotColor())
                 .setTitle(results.term() + ", on Urban Dictionary", UrbanDictionarySearch.urlFor(results.term()))
-                .setAuthor(author.getAsTag(), null, author.getAvatarUrl())
+                .setAuthor(author.getEffectiveName(), null, author.getEffectiveAvatarUrl())
                 .addField("📖 Definition", field(entry.meaning()), false)
                 .addField("💭 Example", field(entry.example()), false)
                 .addField("📌 Submission", field(submission + "*"), false)

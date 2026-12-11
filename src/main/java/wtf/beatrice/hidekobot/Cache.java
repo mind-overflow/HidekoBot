@@ -63,25 +63,10 @@ public class Cache
             Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_HISTORY, Permission.MESSAGE_MANAGE,
             Permission.BAN_MEMBERS, Permission.KICK_MEMBERS, Permission.MODERATE_MEMBERS);
     private static final String DEFAULT_INVITE_LINK =
-            "https://discord.com/api/oauth2/authorize?client_id=%userid%&scope=bot+applications.commands&permissions="
+            "https://discord.com/oauth2/authorize?client_id=%userid%&scope=bot+applications.commands&permissions="
                     + INVITE_PERMISSIONS;
 
     private static String botApplicationId = "";
-
-    // discord api returns a broken image if you don't use specific sizes (powers of 2), so we limit it to these
-    private static final int[] supportedAvatarResolutions = {16, 32, 64, 128, 256, 512, 1024};
-
-    /**
-     * Get an array of all the Discord-supported avatar resolutions.
-     * Discord's API returns a broken image if you don't use specific sizes (powers of 2).
-     *
-     * @return array of supported resolutions.
-     */
-    public static int[] getSupportedAvatarResolutions()
-    {
-        return supportedAvatarResolutions;
-    }
-
 
     /**
      * Checks if the bot has been started with the verbose argument.

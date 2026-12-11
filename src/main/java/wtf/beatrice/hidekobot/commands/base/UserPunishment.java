@@ -141,7 +141,7 @@ public final class UserPunishment
                 case TIMEOUT -> guild.timeoutFor(targetMember, duration);
             };
             if (!arguments.reason().isEmpty())
-                action.reason(limit("[" + actor.getUser().getAsTag() + "] " + arguments.reason(), 512));
+                action.reason(limit("[" + actor.getUser().getName() + " (" + actor.getId() + ")] " + arguments.reason(), 512));
             action.complete();
         } catch (RuntimeException e)
         {
@@ -151,7 +151,7 @@ public final class UserPunishment
         }
 
         User author = actor.getUser();
-        EmbedBuilder embed = new EmbedBuilder().setAuthor(author.getAsTag(), null, author.getAvatarUrl())
+        EmbedBuilder embed = new EmbedBuilder().setAuthor(author.getEffectiveName(), null, author.getEffectiveAvatarUrl())
                 .setColor(Cache.getBotColor()).setTitle("User " + type.pastTense)
                 .addField("User", target.getAsMention(), false).addField("By", author.getAsMention(), false);
         if (duration != null) embed.addField("Duration", FormatUtil.getNiceDuration(duration), false);

@@ -1,113 +1,102 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.utils.ImageProxy;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
 
-public class ProfileImage
+import java.util.List;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+public final class ProfileImage
 {
+    public static final List<Integer> SUPPORTED_SIZES = List.of(16, 32, 64, 128, 256, 512, 1024, 2048, 4096);
+    public static final int DEFAULT_SIZE = 512;
+    private static final long PROFILE_TIMEOUT_SECONDS = 5;
 
-    private ProfileImage()
+    private ProfileImage() { }
+
+    public static int parseResolution(long requested)
     {
-        throw new IllegalStateException("Utility class");
+        long size = Math.clamp(requested, SUPPORTED_SIZES.getFirst(), SUPPORTED_SIZES.getLast());
+        int closest = SUPPORTED_SIZES.getFirst();
+        for (int candidate : SUPPORTED_SIZES)
+        {
+            if (Math.abs(candidate - size) < Math.abs(closest - size)) closest = candidate;
+        }
+        return closest;
     }
 
-    public static int parseResolution(int resolution)
+    public static MessageResponse buildResponse(int resolution, User user, ImageType type)
     {
-        int[] acceptedSizes = Cache.getSupportedAvatarResolutions();
-
-        // method to find closest value to accepted values
-        int distance = Math.abs(acceptedSizes[0] - resolution);
-        int idx = 0;
-        for (int c = 1; c < acceptedSizes.length; c++)
+        EmbedBuilder embed = new EmbedBuilder().setColor(Cache.getBotColor()).setTitle(type.title)
+                .addField("User", user.getAsMention(), false);
+        ImageProxy image = type == ImageType.AVATAR ? user.getAvatar() : loadProfile(user).getBanner();
+        if (image == null)
         {
-            int cdistance = Math.abs(acceptedSizes[c] - resolution);
-            if (cdistance < distance)
-            {
-                idx = c;
-                distance = cdistance;
-            }
+            if (type == ImageType.BANNER)
+                return new MessageResponse("I couldn't find " + user.getAsMention() + "'s banner!", null);
+            // Discord ignores the CDN size parameter for default avatars.
+            return new MessageResponse(null, embed.setImage(user.getDefaultAvatarUrl())
+                    .addField("Image", "Default Discord avatar (fixed size)", false).build());
         }
 
-        return acceptedSizes[idx];
+        embed.setImage(image.getUrl(resolution)).addField("Requested CDN size", resolution + " px", false);
+        appendSizeLinks(embed, image);
+        return new MessageResponse(null, embed.build());
     }
 
-    public static MessageResponse buildResponse(int resolution, User user, ImageType imageType)
+    private static User.Profile loadProfile(User user)
     {
-        String imageTypeName = imageType.name().toLowerCase();
-        String resolutionString;
-        String imageLink = null;
-
-        User.Profile userProfile = user.retrieveProfile().complete();
-        ImageProxy bannerProxy = userProfile.getBanner();
-
-        if (imageType == ImageType.AVATAR)
+        var pending = user.retrieveProfile().timeout(PROFILE_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit();
+        try
         {
-            resolutionString = resolution + " × " + resolution;
-            imageLink = user.getEffectiveAvatar().getUrl(resolution);
-        } else
+            return pending.get(PROFILE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e)
         {
-            int verticalRes = 361 * resolution / 1024;
-            resolutionString = resolution + " × " + verticalRes;
-            if (bannerProxy != null)
-                imageLink = bannerProxy.getUrl(resolution);
+            pending.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new CompletionException(e);
+        } catch (TimeoutException e)
+        {
+            pending.cancel(true);
+            throw new CompletionException(e);
+        } catch (ExecutionException e)
+        {
+            throw new CompletionException(e.getCause());
         }
+    }
 
-        int[] acceptedSizes = Cache.getSupportedAvatarResolutions();
-        EmbedBuilder embedBuilder = new EmbedBuilder();
-
-
-        embedBuilder.setColor(Cache.getBotColor());
-        embedBuilder.setTitle("Profile " + imageTypeName);
-
-        embedBuilder.addField("User", user.getAsMention(), false);
-
-        embedBuilder.addField("Current resolution", resolutionString, false);
-
-        // string builder to create a string that links to all available resolutions
-        StringBuilder links = new StringBuilder();
-        for (int pos = 0; pos < acceptedSizes.length; pos++)
+    private static void appendSizeLinks(EmbedBuilder embed, ImageProxy image)
+    {
+        var links = new StringBuilder();
+        String title = "Available resolutions";
+        for (int size : SUPPORTED_SIZES)
         {
-            int currSize = acceptedSizes[pos];
-
-            String currLink;
-            if (imageType == ImageType.AVATAR)
+            String link = "**[" + size + "px](" + image.getUrl(size) + ")**";
+            if (!links.isEmpty() && links.length() + 3 + link.length() > MessageEmbed.VALUE_MAX_LENGTH)
             {
-                currLink = user.getEffectiveAvatar().getUrl(currSize);
-            } else
-            {
-                if (bannerProxy == null) break;
-                currLink = bannerProxy.getUrl(currSize);
+                embed.addField(title, links.toString(), false);
+                title = "More resolutions";
+                links.setLength(0);
             }
-
-            links.append("**[").append(currSize).append("px](").append(currLink).append(")**");
-            if (pos + 1 != acceptedSizes.length) // don't add a separator on the last iteration
-            {
-                links.append(" | ");
-            }
+            if (!links.isEmpty()) links.append(" | ");
+            links.append(link);
         }
-
-        embedBuilder.addField("Available resolutions", links.toString(), false);
-
-
-        if (imageLink != null)
-            embedBuilder.setImage(imageLink);
-
-
-        if (imageLink == null)
-        {
-            String error = "I couldn't find " + user.getAsMention() + "'s " + imageTypeName + "!";
-            return new MessageResponse(error, null);
-        } else
-        {
-            return new MessageResponse(null, embedBuilder.build());
-        }
+        embed.addField(title, links.toString(), false);
     }
 
     public enum ImageType
     {
-        AVATAR, BANNER;
+        AVATAR("Profile avatar"), BANNER("Profile banner");
+
+        private final String title;
+
+        ImageType(String title) { this.title = title; }
     }
 }
