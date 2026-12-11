@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -29,14 +30,13 @@ class ProfileImageTest
     void customAvatarUsesOnlyUserDataAndSupportsAllCdnSizes()
     {
         var user = user();
-        when(user.getAvatar()).thenReturn(new ImageProxy("https://cdn.discordapp.com/avatars/123456789012345678/a_1234567890abcdef1234567890abcdef.gif"));
+        var image = new ImageProxy("https://cdn.discordapp.com/avatars/123456789012345678/a_1234567890abcdef1234567890abcdef.gif");
+        when(user.getAvatar()).thenReturn(image);
 
         var embed = ProfileImage.buildResponse(4096, user, AVATAR).embed();
 
         assertTrue(embed.getImage().getUrl().endsWith(".gif?size=4096"));
-        assertTrue(embed.getFields().stream().allMatch(field -> field.getValue().length() <= MessageEmbed.VALUE_MAX_LENGTH));
-        for (int size : ProfileImage.SUPPORTED_SIZES)
-            assertTrue(embed.getFields().stream().anyMatch(field -> field.getValue().contains("[" + size + "px]")));
+        assertSingleResolutionList(embed, image);
         verify(user, never()).retrieveProfile();
     }
 
@@ -60,7 +60,8 @@ class ProfileImageTest
         var captured = org.mockito.ArgumentCaptor.forClass(MessageEmbed.class);
         verify(message).replyEmbeds(captured.capture());
         assertEquals(avatar, captured.getValue().getImage().getUrl());
-        assertTrue(captured.getValue().getFields().stream().noneMatch(field -> field.getName().equals("Available resolutions")));
+        assertNull(captured.getValue().getDescription());
+        assertEquals(List.of("User", "Image"), captured.getValue().getFields().stream().map(MessageEmbed.Field::getName).toList());
         verify(event, never()).getJDA();
         verify(user, never()).retrieveProfile();
     }
@@ -82,6 +83,24 @@ class ProfileImageTest
         verify(reply).queue(any(), any());
         verify(event, never()).deferReply();
         verify(user, never()).retrieveProfile();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void customBannerShowsAllLinksUnderOneHeading()
+    {
+        var user = user();
+        var image = new ImageProxy("https://cdn.discordapp.com/banners/123456789012345678/1234567890abcdef1234567890abcdef.png");
+        var profile = mock(User.Profile.class);
+        CacheRestAction<User.Profile> request = mock(CacheRestAction.class, RETURNS_SELF);
+        when(user.retrieveProfile()).thenReturn(request);
+        when(request.submit()).thenReturn(CompletableFuture.completedFuture(profile));
+        when(profile.getBanner()).thenReturn(image);
+
+        var embed = ProfileImage.buildResponse(512, user, BANNER).embed();
+
+        assertEquals(image.getUrl(512), embed.getImage().getUrl());
+        assertSingleResolutionList(embed, image);
     }
 
     @Test
@@ -109,6 +128,15 @@ class ProfileImageTest
         assertEquals(1024, ProfileImage.parseResolution(1536));
         assertEquals(2048, ProfileImageReplies.prefixSize(new String[]{"<@42>", "2000"}));
         assertEquals(512, ProfileImageReplies.prefixSize(new String[]{"<@42>"}));
+    }
+
+    private static void assertSingleResolutionList(MessageEmbed embed, ImageProxy image)
+    {
+        String expected = List.of(16, 32, 64, 128, 256, 512, 1024, 2048, 4096).stream()
+                .map(size -> "**[" + size + "px](" + image.getUrl(size) + ")**").collect(Collectors.joining(" | "));
+        assertTrue(expected.length() > MessageEmbed.VALUE_MAX_LENGTH);
+        assertEquals("**Available resolutions**\n" + expected, embed.getDescription());
+        assertEquals(List.of("User", "Requested CDN size"), embed.getFields().stream().map(MessageEmbed.Field::getName).toList());
     }
 
     private static User user()

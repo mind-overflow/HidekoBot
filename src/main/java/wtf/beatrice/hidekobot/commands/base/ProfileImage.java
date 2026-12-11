@@ -1,7 +1,6 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.EmbedBuilder;
-import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.utils.ImageProxy;
 import wtf.beatrice.hidekobot.Cache;
@@ -12,6 +11,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 
 public final class ProfileImage
 {
@@ -46,8 +46,11 @@ public final class ProfileImage
                     .addField("Image", "Default Discord avatar (fixed size)", false).build());
         }
 
-        embed.setImage(image.getUrl(resolution)).addField("Requested CDN size", resolution + " px", false);
-        appendSizeLinks(embed, image);
+        String links = SUPPORTED_SIZES.stream().map(size -> "**[" + size + "px](" + image.getUrl(size) + ")**")
+                .collect(Collectors.joining(" | "));
+        // Unlike an embed field, the description has room for all nine full CDN URLs.
+        embed.setDescription("**Available resolutions**\n" + links)
+                .setImage(image.getUrl(resolution)).addField("Requested CDN size", resolution + " px", false);
         return new MessageResponse(null, embed.build());
     }
 
@@ -70,25 +73,6 @@ public final class ProfileImage
         {
             throw new CompletionException(e.getCause());
         }
-    }
-
-    private static void appendSizeLinks(EmbedBuilder embed, ImageProxy image)
-    {
-        var links = new StringBuilder();
-        String title = "Available resolutions";
-        for (int size : SUPPORTED_SIZES)
-        {
-            String link = "**[" + size + "px](" + image.getUrl(size) + ")**";
-            if (!links.isEmpty() && links.length() + 3 + link.length() > MessageEmbed.VALUE_MAX_LENGTH)
-            {
-                embed.addField(title, links.toString(), false);
-                title = "More resolutions";
-                links.setLength(0);
-            }
-            if (!links.isEmpty()) links.append(" | ");
-            links.append(link);
-        }
-        embed.addField(title, links.toString(), false);
     }
 
     public enum ImageType
