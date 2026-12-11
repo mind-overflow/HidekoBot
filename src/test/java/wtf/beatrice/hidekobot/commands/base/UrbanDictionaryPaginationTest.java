@@ -9,11 +9,10 @@ import net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackA
 import net.dv8tion.jda.api.requests.restaction.interactions.ReplyCallbackAction;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Entry;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource.UrbanState;
-import wtf.beatrice.hidekobot.util.SerializationUtil;
+import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -28,7 +27,7 @@ class UrbanDictionaryPaginationTest
     void rendersTheCorrectButtonsAtBothEndsAndForASinglePage()
     {
         var user = user();
-        var entry = new Entry("Meaning", "", "Unknown", "");
+        var entry = new UrbanDefinition("Meaning", "", "Unknown", "");
         var results = new Results("Term", List.of(entry, entry));
         var first = UrbanDictionary.render(results, user, 0).buttons().getButtons();
         var last = UrbanDictionary.render(results, user, 1).buttons().getButtons();
@@ -49,7 +48,7 @@ class UrbanDictionaryPaginationTest
         var overlapping = event("101");
         var edit = mock(MessageEditCallbackAction.class);
         when(db.getUrbanState("101")).thenReturn(state(0));
-        when(db.setUrbanPage("101", 1)).thenReturn(true);
+        when(db.advanceUrbanPage("101", 0, 1)).thenReturn(true);
         when(event.editComponents(any(MessageTopLevelComponent.class))).thenReturn(edit);
         when(edit.setEmbeds(any(MessageEmbed.class))).thenReturn(edit);
 
@@ -60,15 +59,12 @@ class UrbanDictionaryPaginationTest
         {
             UrbanDictionary.changePage(overlapping, NEXT, db);
             verify(overlapping).reply(contains("already being updated"));
-            verify(db, never()).setUrbanPage(anyString(), anyInt());
-            verify(db, never()).resetExpiryTimestamp(anyString());
+            verify(db, never()).advanceUrbanPage(anyString(), anyInt(), anyInt());
         } finally
         {
             success.getValue().accept(null);
         }
-        var order = inOrder(db);
-        order.verify(db).setUrbanPage("101", 1);
-        order.verify(db).resetExpiryTimestamp("101");
+        verify(db).advanceUrbanPage("101", 0, 1);
     }
 
     @Test
@@ -86,15 +82,15 @@ class UrbanDictionaryPaginationTest
         ArgumentCaptor<Consumer<Throwable>> failure = ArgumentCaptor.captor();
         verify(edit).queue(any(), failure.capture());
         failure.getValue().accept(new IllegalStateException("test Discord error"));
-        verify(db, never()).setUrbanPage(anyString(), anyInt());
+        verify(db, never()).advanceUrbanPage(anyString(), anyInt(), anyInt());
         UrbanDictionary.changePage(retry, PREVIOUS, db);
         verify(retry).reply("There is no page in that direction.");
     }
 
     private static UrbanState state(int page)
     {
-        String field = SerializationUtil.serializeBase64(List.of("One", "Two"));
-        return new UrbanState("42", page, "Term", field, field, field, field);
+        return new UrbanState("42", page, "Term", List.of(
+                new UrbanDefinition("One", "One", "One", "One"), new UrbanDefinition("Two", "Two", "Two", "Two")));
     }
 
     private static User user()

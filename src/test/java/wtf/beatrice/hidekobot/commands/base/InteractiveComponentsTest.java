@@ -58,7 +58,7 @@ class InteractiveComponentsTest
         when(user.getId()).thenReturn("42");
         when(event.getMessageId()).thenReturn("25");
         when(database.isUserTrackedFor("42", "25")).thenReturn(true, false);
-        when(database.untrackExpiredMessage("25")).thenReturn(true);
+        when(database.untrackInteraction("25")).thenReturn(true);
         when(event.reply(anyString())).thenReturn(reply);
         when(reply.setEphemeral(true)).thenReturn(reply);
         when(hook.sendMessage(anyString())).thenReturn(followUp);
@@ -85,7 +85,7 @@ class InteractiveComponentsTest
             }
             CoinFlip.buttonReFlip(event);
             verify(event).reply(contains("no longer available"));
-            verify(database).untrackExpiredMessage("25");
+            verify(database).untrackInteraction("25");
             verify(hook).sendMessage(anyString());
         } finally
         {

@@ -89,8 +89,7 @@ public class ClearCommand implements MessageCommand
         var progress = event.getMessage().reply("🚧 Clearing...").complete();
         ClearChat.Result result = ClearChat.delete(amount, event.getMessageIdLong(), channel);
         progress.editMessage(result.summary()).setComponents(ActionRow.of(ClearChat.getDismissButton())).queue(message -> {
-            Cache.getDatabaseSource().trackRanCommandReply(message, event.getAuthor());
-            Cache.getDatabaseSource().queueDisabling(message);
+            Cache.getDatabaseSource().trackInteraction(message, event.getAuthor());
             event.getMessage().delete().queue();
         });
 

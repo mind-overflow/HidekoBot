@@ -18,7 +18,6 @@ import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -31,12 +30,12 @@ import static org.mockito.Mockito.*;
 class ExpiredMessageTaskTest
 {
     private static final String ID = "10";
-    private static final PendingInteraction DUE = new PendingInteraction("1", "2", "3", "TEXT", "26/12/03 09:59:59");
-    private static final PendingInteraction ACTIVE = new PendingInteraction("1", "2", "3", "TEXT", "26/12/03 10:00:30");
+    private static final Instant START = Instant.parse("2026-12-03T10:00:00Z");
     private final TestClock clock = new TestClock();
     private final DatabaseSource db = mock(DatabaseSource.class);
     private final JDA api = mock(JDA.class);
     private final ExpiredMessageTask task = new ExpiredMessageTask(db, api, clock);
+    private PendingInteraction pending = state(START.minusSeconds(1));
 
     @Test
     void staleCleanupCannotDisableARefreshedOrBusyMessage()
@@ -44,12 +43,12 @@ class ExpiredMessageTaskTest
         try (var lease = MessageInteractionGuard.tryAcquire(ID))
         {
             assertNotNull(lease);
-            task.disable(ID, LocalDateTime.now(clock), false);
+            task.disable(ID, START, false);
             verifyNoInteractions(db, api);
         }
-        when(db.getPendingInteraction(ID)).thenReturn(ACTIVE);
-        task.disable(ID, LocalDateTime.now(clock), false);
-        verify(db, never()).untrackExpiredMessage(ID);
+        when(db.getPendingInteraction(ID)).thenReturn(state(START.plusSeconds(30)));
+        task.disable(ID, START, false);
+        verify(db, never()).untrackInteraction(ID);
         verifyNoInteractions(api);
     }
 
@@ -67,15 +66,16 @@ class ExpiredMessageTaskTest
         when(edit.submit()).thenReturn(CompletableFuture.failedFuture(new TimeoutException()), CompletableFuture.completedFuture(message));
 
         task.run();
-        verify(db, never()).untrackExpiredMessage(ID);
+        verify(db, never()).untrackInteraction(ID);
+        verify(db).rescheduleCleanup(ID, 1, START.plusSeconds(5));
         clock.advance(4);
         task.run();
+        task.expireNow(ID); // explicitly closing an already expired control must still honor its backoff
         verify(lookup).submit();
-        verify(db).getDueMessageIds(LocalDateTime.now(clock), 101);
         clock.advance(1);
         task.run();
         verify(lookup, times(2)).submit();
-        verify(db).untrackExpiredMessage(ID);
+        verify(db).untrackInteraction(ID);
     }
 
     @Test
@@ -88,35 +88,49 @@ class ExpiredMessageTaskTest
 
         task.run();
 
-        verify(db).untrackExpiredMessage(ID);
+        verify(db).untrackInteraction(ID);
+        verify(db, never()).rescheduleCleanup(anyString(), anyInt(), any());
         verify(lookup).submit();
+    }
+
+    @Test
+    void aTemporarilyUnavailableGuildKeepsItsCleanupRow()
+    {
+        var lookup = connectedChannel();
+        when(api.getGuildById("1")).thenReturn(null);
+        when(api.isUnavailable(1L)).thenReturn(true);
+
+        task.run();
+
+        verify(db).rescheduleCleanup(ID, 1, START.plusSeconds(5));
+        verify(db, never()).untrackInteraction(ID);
+        verify(lookup, never()).submit();
     }
 
     @Test
     void forcedExpiryInvalidatesButtonBeforeNetworkAndStopsAfterThreeRetries()
     {
         var lookup = connectedChannel();
-        when(db.getPendingInteraction(ID)).thenReturn(ACTIVE, DUE);
-        when(db.expireNow(ID, LocalDateTime.now(clock))).thenReturn(true);
+        pending = state(START.plusSeconds(30));
         when(lookup.submit()).thenReturn(CompletableFuture.failedFuture(new TimeoutException()));
 
         task.expireNow(ID);
         var order = inOrder(db, lookup);
-        order.verify(db).expireNow(ID, LocalDateTime.now(clock));
+        order.verify(db).expireNow(ID, START);
         order.verify(lookup).submit();
         for (long delay : List.of(5L, 15L))
         {
             clock.advance(delay);
             task.run();
         }
-        verify(db, never()).untrackExpiredMessage(ID);
+        verify(db, never()).untrackInteraction(ID);
         clock.advance(44);
         task.run();
         verify(lookup, times(3)).submit();
         clock.advance(1);
         task.run();
         verify(lookup, times(4)).submit();
-        verify(db).untrackExpiredMessage(ID);
+        verify(db).untrackInteraction(ID);
     }
 
     @SuppressWarnings("unchecked")
@@ -128,14 +142,26 @@ class ExpiredMessageTaskTest
         when(api.getGuildById("1")).thenReturn(guild);
         when(guild.getChannelById(GuildMessageChannel.class, "2")).thenReturn(channel);
         when(channel.retrieveMessageById(ID)).thenReturn(lookup);
-        when(db.getDueMessageIds(any(), anyInt())).thenReturn(List.of(ID));
-        when(db.getPendingInteraction(ID)).thenReturn(DUE);
+        when(db.getDueMessageIds(any(), anyInt())).thenAnswer(call ->
+                pending != null && pending.isCleanupDue(call.getArgument(0)) ? List.of(ID) : List.of());
+        when(db.getPendingInteraction(ID)).thenAnswer(call -> pending);
+        when(db.expireNow(eq(ID), any())).thenAnswer(call -> { pending = state(call.getArgument(1)); return true; });
+        when(db.rescheduleCleanup(eq(ID), anyInt(), any())).thenAnswer(call -> {
+            pending = new PendingInteraction("1", "2", "3", pending.expiresAt(), call.getArgument(2), call.getArgument(1));
+            return true;
+        });
+        when(db.untrackInteraction(ID)).thenAnswer(call -> { pending = null; return true; });
         return lookup;
+    }
+
+    private static PendingInteraction state(Instant expiry)
+    {
+        return new PendingInteraction("1", "2", "3", expiry, expiry, 0);
     }
 
     private static final class TestClock extends Clock
     {
-        private Instant now = Instant.parse("2026-12-03T10:00:00Z");
+        private Instant now = START;
         void advance(long seconds) { now = now.plusSeconds(seconds); }
         @Override public ZoneId getZone() { return ZoneOffset.UTC; }
         @Override public Clock withZone(ZoneId zone) { return Clock.fixed(now, zone); }

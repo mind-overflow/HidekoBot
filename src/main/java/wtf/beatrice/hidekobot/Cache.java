@@ -37,10 +37,6 @@ public class Cache
     private static boolean verbose = false;
     private static MessageLogger verbosityLogger = null;
     private static final long BOT_MAINTAINER_ID = 979809420714332260L;
-    private static final String EXPIRY_TIMESTAMP_FORMAT = "yy/MM/dd HH:mm:ss";
-
-    // note: discord sets interactions' expiry time to 15 minutes by default, so we can't go higher than that.
-    private static final long EXPIRY_TIME_SECONDS = 30L;
 
     // used to count e.g. uptime
     private static LocalDateTime startupTime = null;
@@ -193,27 +189,6 @@ public class Cache
     {
         propertiesSource = propertiesSourceInstance;
     }
-
-    /**
-     * Get the DateTimeFormatter string for parsing the expired messages timestamp.
-     *
-     * @return the String of the DateTimeFormatter format.
-     */
-    public static String getExpiryTimestampFormat()
-    {
-        return EXPIRY_TIMESTAMP_FORMAT;
-    }
-
-    /**
-     * Get the amount of seconds after which a message expires.
-     *
-     * @return long value of the expiry seconds.
-     */
-    public static long getExpiryTimeSeconds()
-    {
-        return EXPIRY_TIME_SECONDS;
-    }
-
 
     public static String getBotName()
     {

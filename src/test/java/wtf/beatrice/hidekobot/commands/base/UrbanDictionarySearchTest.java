@@ -3,9 +3,9 @@ package wtf.beatrice.hidekobot.commands.base;
 import org.jsoup.HttpStatusException;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
-import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Entry;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Failure;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
+import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -30,9 +30,9 @@ class UrbanDictionarySearchTest
         Results results = assertInstanceOf(Results.class, search.lookup(term));
         assertEquals("Hello World", results.term());
         assertEquals(2, results.entries().size());
-        assertEquals(new Entry("A sample & a test.\nSecond line.", "A simple example.", "Alice", "January 2, 2024"),
+        assertEquals(new UrbanDefinition("A sample & a test.\nSecond line.", "A simple example.", "Alice", "January 2, 2024"),
                 results.entries().getFirst());
-        assertEquals(new Entry("An alternative meaning without metadata.", "", "Unknown", ""),
+        assertEquals(new UrbanDefinition("An alternative meaning without metadata.", "", "Unknown", ""),
                 results.entries().getLast());
     }
 

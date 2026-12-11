@@ -66,7 +66,7 @@ public class CoinFlip
             event.editComponents(event.getMessage().getComponentTree().asDisabled()).queue(hook -> {
                 try (lease)
                 {
-                    if (database.untrackExpiredMessage(id))
+                    if (database.untrackInteraction(id))
                     {
                         hook.sendMessage(genRandom()).addComponents(ActionRow.of(getReflipButton()))
                                 .queue(message -> trackAndRestrict(message, event.getUser()));
@@ -88,7 +88,6 @@ public class CoinFlip
 
     public static void trackAndRestrict(Message replyMessage, User user)
     {
-        Cache.getDatabaseSource().trackRanCommandReply(replyMessage, user);
-        Cache.getDatabaseSource().queueDisabling(replyMessage);
+        Cache.getDatabaseSource().trackInteraction(replyMessage, user);
     }
 }

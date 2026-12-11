@@ -7,6 +7,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -47,7 +48,7 @@ public final class UrbanDictionarySearch
     {
         try
         {
-            List<Entry> entries = parse(loader.load(urlFor(normalizedTerm)));
+            List<UrbanDefinition> entries = parse(loader.load(urlFor(normalizedTerm)));
             return entries.isEmpty() ? Failure.NOT_FOUND : new Results(normalizedTerm, entries);
         } catch (HttpStatusException e)
         {
@@ -61,9 +62,9 @@ public final class UrbanDictionarySearch
         }
     }
 
-    static List<Entry> parse(Document document)
+    static List<UrbanDefinition> parse(Document document)
     {
-        List<Entry> entries = new ArrayList<>();
+        List<UrbanDefinition> entries = new ArrayList<>();
         for (Element definition : document.getElementsByClass("definition"))
         {
             Element meaning = definition.selectFirst(".meaning");
@@ -79,7 +80,7 @@ public final class UrbanDictionarySearch
                 submission.select("a").remove();
                 date = submission.text();
             }
-            entries.add(new Entry(meaning.wholeText().strip(), example == null ? "" : example.wholeText().strip(), author, date));
+            entries.add(new UrbanDefinition(meaning.wholeText().strip(), example == null ? "" : example.wholeText().strip(), author, date));
         }
         return entries;
     }
@@ -92,15 +93,13 @@ public final class UrbanDictionarySearch
 
     public sealed interface Outcome permits Results, Failure { }
 
-    public record Results(String term, List<Entry> entries) implements Outcome
+    public record Results(String term, List<UrbanDefinition> entries) implements Outcome
     {
         public Results
         {
             entries = List.copyOf(entries);
         }
     }
-
-    public record Entry(String meaning, String example, String author, String date) { }
 
     public enum Failure implements Outcome { NOT_FOUND, UNAVAILABLE }
 }

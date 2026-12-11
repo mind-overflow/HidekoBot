@@ -120,7 +120,7 @@ public class CommandUtil
     {
         try (lease)
         {
-            database.untrackExpiredMessage(id);
+            database.untrackInteraction(id);
         }
     }
 }

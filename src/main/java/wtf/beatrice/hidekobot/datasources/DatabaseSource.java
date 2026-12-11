@@ -2,27 +2,40 @@ package wtf.beatrice.hidekobot.datasources;
 
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
-import net.dv8tion.jda.api.entities.channel.ChannelType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wtf.beatrice.hidekobot.Cache;
+import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.sql.*;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
 public class DatabaseSource
 {
     private static final Logger LOGGER = LoggerFactory.getLogger(DatabaseSource.class);
-    private static final DateTimeFormatter EXPIRY_FORMAT = DateTimeFormatter.ofPattern(Cache.getExpiryTimestampFormat());
+    private static final int SCHEMA_VERSION = 1;
+    private static final Duration INTERACTION_TTL = Duration.ofSeconds(30);
+    static final String INSERT_INTERACTION = """
+            INSERT INTO tracked_interactions
+                (message_id, owner_id, guild_id, channel_id, expires_at, cleanup_at, urban_term, urban_page, urban_data)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """;
     private final String dbPath;
+    private final Clock clock;
     private Connection connection;
 
     public DatabaseSource(String dbPath)
     {
+        this(dbPath, Clock.systemDefaultZone());
+    }
+
+    DatabaseSource(String dbPath, Clock clock)
+    {
         this.dbPath = dbPath;
+        this.clock = clock;
     }
 
     public synchronized boolean connect()
@@ -57,155 +70,157 @@ public class DatabaseSource
 
     public synchronized boolean initDb()
     {
-        List<String> schema = List.of("""
-                CREATE TABLE IF NOT EXISTS pending_disabled_messages (
-                    guild_id TEXT NOT NULL, channel_id TEXT NOT NULL,
-                    message_id TEXT NOT NULL, expiry_timestamp TEXT NOT NULL);
-                """, """
-                CREATE TABLE IF NOT EXISTS command_runners (
-                    guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, message_id TEXT NOT NULL,
-                    user_id TEXT NOT NULL, channel_type TEXT NOT NULL);
-                """, """
-                CREATE TABLE IF NOT EXISTS urban_dictionary (
-                    message_id TEXT NOT NULL, page INTEGER NOT NULL, meanings TEXT NOT NULL,
-                    examples TEXT NOT NULL, contributors TEXT NOT NULL, dates TEXT NOT NULL, term TEXT NOT NULL);
-                """,
-                "CREATE INDEX IF NOT EXISTS idx_pending_expiry ON pending_disabled_messages(expiry_timestamp)",
-                "CREATE INDEX IF NOT EXISTS idx_pending_message ON pending_disabled_messages(message_id)",
-                "CREATE INDEX IF NOT EXISTS idx_command_runner_message ON command_runners(message_id)",
-                "CREATE INDEX IF NOT EXISTS idx_urban_message ON urban_dictionary(message_id)");
-        try (Statement statement = connection.createStatement())
+        if (connection == null) return false;
+        try
         {
-            for (String sql : schema) statement.execute(sql);
+            int version;
+            try (var statement = connection.createStatement(); var row = statement.executeQuery("PRAGMA user_version"))
+            {
+                if (!row.next()) return false;
+                version = row.getInt(1);
+            }
+            if (version == SCHEMA_VERSION) return true;
+            if (version != 0) throw new SQLException("Unsupported database schema version " + version);
+
+            connection.setAutoCommit(false);
+            boolean restoreAutoCommit = true;
+            try (var statement = connection.createStatement())
+            {
+                statement.executeUpdate("""
+                        CREATE TABLE tracked_interactions (
+                            message_id TEXT NOT NULL PRIMARY KEY,
+                            owner_id TEXT,
+                            guild_id TEXT,
+                            channel_id TEXT NOT NULL,
+                            expires_at INTEGER NOT NULL,
+                            cleanup_at INTEGER NOT NULL CHECK (cleanup_at >= expires_at),
+                            cleanup_attempts INTEGER NOT NULL DEFAULT 0 CHECK (cleanup_attempts >= 0),
+                            urban_term TEXT,
+                            urban_page INTEGER NOT NULL DEFAULT 0 CHECK (urban_page >= 0),
+                            urban_data TEXT
+                        )
+                        """);
+                statement.executeUpdate("CREATE INDEX idx_interaction_cleanup ON tracked_interactions(cleanup_at)");
+                LegacyInteractionMigration.copyAndRetire(connection, clock);
+                statement.executeUpdate("PRAGMA user_version = " + SCHEMA_VERSION);
+                connection.commit();
+            } catch (SQLException | RuntimeException e)
+            {
+                try
+                {
+                    connection.rollback();
+                } catch (SQLException rollbackError)
+                {
+                    e.addSuppressed(rollbackError);
+                    // If rollback failed, do not toggle autocommit on a potentially open transaction.
+                    restoreAutoCommit = false;
+                    close();
+                }
+                throw e;
+            } finally
+            {
+                if (restoreAutoCommit) connection.setAutoCommit(true);
+            }
             return true;
-        } catch (SQLException e)
+        } catch (SQLException | RuntimeException e)
         {
-            LOGGER.error("Database exception", e);
+            LOGGER.error("Could not initialize interaction storage", e);
             return false;
         }
     }
 
-    public synchronized boolean trackRanCommandReply(Message message, User user)
+    public synchronized boolean trackInteraction(Message message, User user)
     {
-        ChannelType type = message.getChannelType();
-        return write("""
-                INSERT INTO command_runners (guild_id, channel_id, message_id, user_id, channel_type)
-                VALUES (?, ?, ?, ?, ?)
-                """, type.isGuild() ? message.getGuild().getId() : user.getId(), message.getChannel().getId(),
-                message.getId(), user.getId(), type.name());
+        return track(message, user, null, null);
     }
 
-    public synchronized boolean queueDisabling(Message message)
+    public synchronized boolean trackUrban(Message message, User user, String term, List<UrbanDefinition> definitions)
     {
-        return write("""
-                INSERT INTO pending_disabled_messages (guild_id, channel_id, message_id, expiry_timestamp)
-                VALUES (?, ?, ?, ?)
-                """, message.getChannelType().isGuild() ? message.getGuild().getId() : "PRIVATE",
-                message.getChannel().getId(), message.getId(), nextExpiry());
+        return track(message, user, term, UrbanDefinitionsJson.encode(definitions));
+    }
+
+    private boolean track(Message message, User user, String term, String json)
+    {
+        long expiresAt = nextExpiry();
+        return write(INSERT_INTERACTION + " ON CONFLICT(message_id) DO NOTHING", message.getId(), user.getId(),
+                message.getChannelType().isGuild() ? message.getGuild().getId() : null, message.getChannel().getId(),
+                expiresAt, expiresAt, term, 0, json);
     }
 
     public synchronized boolean isUserTrackedFor(String userId, String messageId)
     {
-        return userId.equals(read("""
-                SELECT r.user_id FROM command_runners r
-                JOIN pending_disabled_messages p ON p.message_id = r.message_id
-                WHERE r.message_id = ? AND r.user_id = ? AND p.expiry_timestamp > ?
-                """, row -> row.next() ? row.getString(1) : null,
-                messageId, userId, EXPIRY_FORMAT.format(LocalDateTime.now())));
+        return Boolean.TRUE.equals(read("""
+                SELECT 1 FROM tracked_interactions WHERE message_id = ? AND owner_id = ? AND expires_at > ?
+                """, ResultSet::next, messageId, userId, clock.millis()));
     }
 
-    public synchronized List<String> getDueMessageIds(LocalDateTime cutoff, int limit)
+    public synchronized List<String> getDueMessageIds(Instant cutoff, int limit)
     {
         var result = read("""
-                SELECT message_id FROM pending_disabled_messages
-                WHERE expiry_timestamp <= ? ORDER BY expiry_timestamp LIMIT ?
+                SELECT message_id FROM tracked_interactions
+                WHERE cleanup_at <= ? ORDER BY cleanup_at, rowid LIMIT ?
                 """, rows -> {
             var ids = new ArrayList<String>();
             while (rows.next()) ids.add(rows.getString("message_id"));
             return ids;
-        }, EXPIRY_FORMAT.format(cutoff), limit);
+        }, cutoff.toEpochMilli(), limit);
         return result == null ? List.of() : result;
     }
 
     public synchronized PendingInteraction getPendingInteraction(String messageId)
     {
         return read("""
-                SELECT p.guild_id, p.channel_id, p.expiry_timestamp, r.user_id, r.channel_type
-                FROM pending_disabled_messages p LEFT JOIN command_runners r ON r.message_id = p.message_id
-                WHERE p.message_id = ?
+                SELECT guild_id, channel_id, owner_id, expires_at, cleanup_at, cleanup_attempts
+                FROM tracked_interactions WHERE message_id = ?
                 """, row -> row.next() ? new PendingInteraction(row.getString("guild_id"), row.getString("channel_id"),
-                row.getString("user_id"), row.getString("channel_type"), row.getString("expiry_timestamp")) : null, messageId);
+                row.getString("owner_id"), Instant.ofEpochMilli(row.getLong("expires_at")),
+                Instant.ofEpochMilli(row.getLong("cleanup_at")), row.getInt("cleanup_attempts")) : null, messageId);
     }
 
-    public synchronized boolean expireNow(String messageId, LocalDateTime cutoff)
+    public synchronized boolean expireNow(String messageId, Instant cutoff)
     {
-        String now = EXPIRY_FORMAT.format(cutoff);
-        return write("UPDATE pending_disabled_messages SET expiry_timestamp = ? WHERE message_id = ? AND expiry_timestamp > ?",
-                now, messageId, now);
+        long now = cutoff.toEpochMilli();
+        return write("""
+                UPDATE tracked_interactions SET expires_at = ?, cleanup_at = ?, cleanup_attempts = 0
+                WHERE message_id = ? AND expires_at > ?
+                """, now, now, messageId, now);
     }
 
-    public synchronized boolean untrackExpiredMessage(String messageId)
-    {
-        if (connection == null) return false;
-        try
-        {
-            connection.setAutoCommit(false);
-            try
-            {
-                executeWrite("DELETE FROM pending_disabled_messages WHERE message_id = ?", messageId);
-                executeWrite("DELETE FROM command_runners WHERE message_id = ?", messageId);
-                executeWrite("DELETE FROM urban_dictionary WHERE message_id = ?", messageId);
-                connection.commit();
-            } catch (SQLException e)
-            {
-                connection.rollback();
-                throw e;
-            } finally
-            {
-                connection.setAutoCommit(true);
-            }
-            return true;
-        } catch (SQLException e)
-        {
-            LOGGER.error("Database exception", e);
-            return false;
-        }
-    }
-
-    public synchronized boolean trackUrban(String meanings, String examples, String contributors, String dates,
-                                           Message message, String term)
+    public synchronized boolean rescheduleCleanup(String messageId, int failures, Instant retryAt)
     {
         return write("""
-                INSERT INTO urban_dictionary (message_id, page, meanings, examples, contributors, dates, term)
-                VALUES (?, 0, ?, ?, ?, ?, ?)
-                """, message.getId(), meanings, examples, contributors, dates, term);
+                UPDATE tracked_interactions SET cleanup_at = MAX(expires_at, ?), cleanup_attempts = ?
+                WHERE message_id = ? AND cleanup_attempts = ?
+                """, retryAt.toEpochMilli(), failures, messageId, failures - 1);
+    }
+
+    public synchronized boolean untrackInteraction(String messageId)
+    {
+        return write("DELETE FROM tracked_interactions WHERE message_id = ?", messageId);
     }
 
     public synchronized UrbanState getUrbanState(String messageId)
     {
         return read("""
-                SELECT r.user_id, d.page, d.term, d.meanings, d.examples, d.contributors, d.dates
-                FROM urban_dictionary d JOIN command_runners r ON r.message_id = d.message_id
-                JOIN pending_disabled_messages p ON p.message_id = d.message_id
-                WHERE d.message_id = ? AND p.expiry_timestamp > ?
-                """, row -> row.next() ? new UrbanState(row.getString("user_id"), row.getInt("page"), row.getString("term"),
-                row.getString("meanings"), row.getString("examples"), row.getString("contributors"), row.getString("dates")) : null,
-                messageId, EXPIRY_FORMAT.format(LocalDateTime.now()));
+                SELECT owner_id, urban_page, urban_term, urban_data FROM tracked_interactions
+                WHERE message_id = ? AND expires_at > ? AND owner_id IS NOT NULL AND urban_data IS NOT NULL
+                """, row -> row.next() ? new UrbanState(row.getString("owner_id"), row.getInt("urban_page"),
+                row.getString("urban_term"), UrbanDefinitionsJson.decode(row.getString("urban_data"))) : null,
+                messageId, clock.millis());
     }
 
-    public synchronized boolean setUrbanPage(String messageId, int page)
+    public synchronized boolean advanceUrbanPage(String messageId, int current, int next)
     {
-        return write("UPDATE urban_dictionary SET page = ? WHERE message_id = ?", page, messageId);
+        long expiresAt = nextExpiry();
+        return write("""
+                UPDATE tracked_interactions SET urban_page = ?, expires_at = ?, cleanup_at = ?, cleanup_attempts = 0
+                WHERE message_id = ? AND urban_page = ? AND urban_data IS NOT NULL
+                """, next, expiresAt, expiresAt, messageId, current);
     }
 
-    public synchronized boolean resetExpiryTimestamp(String messageId)
+    private long nextExpiry()
     {
-        return write("UPDATE pending_disabled_messages SET expiry_timestamp = ? WHERE message_id = ?", nextExpiry(), messageId);
-    }
-
-    private static String nextExpiry()
-    {
-        return EXPIRY_FORMAT.format(LocalDateTime.now().plusSeconds(Cache.getExpiryTimeSeconds()));
+        return clock.instant().plus(INTERACTION_TTL).toEpochMilli();
     }
 
     private <T> T read(String query, RowReader<T> reader, Object... args)
@@ -228,9 +243,10 @@ public class DatabaseSource
     private boolean write(String sql, Object... args)
     {
         if (connection == null) return false;
-        try
+        try (PreparedStatement statement = connection.prepareStatement(sql))
         {
-            return executeWrite(sql, args) > 0;
+            bind(statement, args);
+            return statement.executeUpdate() > 0;
         } catch (SQLException e)
         {
             LOGGER.error("Database exception", e);
@@ -238,16 +254,7 @@ public class DatabaseSource
         }
     }
 
-    private int executeWrite(String sql, Object... args) throws SQLException
-    {
-        try (PreparedStatement statement = connection.prepareStatement(sql))
-        {
-            bind(statement, args);
-            return statement.executeUpdate();
-        }
-    }
-
-    private static void bind(PreparedStatement statement, Object[] args) throws SQLException
+    static void bind(PreparedStatement statement, Object... args) throws SQLException
     {
         for (int i = 0; i < args.length; i++) statement.setObject(i + 1, args[i]);
     }
@@ -258,14 +265,12 @@ public class DatabaseSource
         T read(ResultSet rows) throws SQLException;
     }
 
-    public record PendingInteraction(String guildId, String channelId, String userId, String channelType, String expiry)
+    public record PendingInteraction(String guildId, String channelId, String ownerId,
+                                     Instant expiresAt, Instant cleanupAt, int cleanupAttempts)
     {
-        public boolean isDue(LocalDateTime cutoff)
-        {
-            return expiry.compareTo(EXPIRY_FORMAT.format(cutoff)) <= 0;
-        }
+        public boolean isExpired(Instant at) { return !expiresAt.isAfter(at); }
+        public boolean isCleanupDue(Instant at) { return !cleanupAt.isAfter(at); }
     }
 
-    public record UrbanState(String ownerId, int page, String term, String meanings, String examples,
-                             String contributors, String dates) { }
+    public record UrbanState(String ownerId, int page, String term, List<UrbanDefinition> entries) { }
 }

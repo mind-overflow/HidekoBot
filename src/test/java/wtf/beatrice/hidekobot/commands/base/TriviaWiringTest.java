@@ -75,9 +75,7 @@ class TriviaWiringTest
 
         assertEquals(Color.BLUE, trivia.generateMainScreen().embed().getColor());
         trivia.trackMessage(message, author);
-        var order = inOrder(database);
-        order.verify(database).trackRanCommandReply(message, author);
-        order.verify(database).queueDisabling(message);
+        verify(database).trackInteraction(message, author);
     }
 
     private static OpenTriviaClient provider()

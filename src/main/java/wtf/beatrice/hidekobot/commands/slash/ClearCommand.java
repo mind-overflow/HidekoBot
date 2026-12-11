@@ -46,8 +46,7 @@ public class ClearCommand extends SlashCommandImpl
         event.deferReply().queue();
         ClearChat.Result result = ClearChat.delete((int) amount, event.getIdLong(), channel);
         event.getHook().editOriginal(result.summary()).setComponents(ActionRow.of(ClearChat.getDismissButton())).queue(message -> {
-            Cache.getDatabaseSource().trackRanCommandReply(message, event.getUser());
-            Cache.getDatabaseSource().queueDisabling(message);
+            Cache.getDatabaseSource().trackInteraction(message, event.getUser());
         });
     }
 }

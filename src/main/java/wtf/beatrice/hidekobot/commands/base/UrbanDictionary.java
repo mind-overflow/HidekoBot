@@ -11,18 +11,14 @@ import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
-import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Entry;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Failure;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource.UrbanState;
 import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
-import wtf.beatrice.hidekobot.util.SerializationUtil;
 
-import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.function.Function;
 
 public final class UrbanDictionary
 {
@@ -54,7 +50,7 @@ public final class UrbanDictionary
 
     public static PageView render(Results results, User author, int page)
     {
-        Entry entry = results.entries().get(page);
+        var entry = results.entries().get(page);
         String submission = "*Entry " + (page + 1) + " | Sent by " + entry.author().strip();
         if (!entry.date().isBlank()) submission += " on " + entry.date().strip();
         MessageEmbed embed = new EmbedBuilder().setColor(Cache.getBotColor())
@@ -83,41 +79,8 @@ public final class UrbanDictionary
 
     public static void track(Message message, User user, Results results)
     {
-        DatabaseSource database = Cache.getDatabaseSource();
-        // Keep the existing SQLite schema and payload format for responses created by earlier releases.
-        List<Entry> entries = results.entries();
-        if (!(database.trackRanCommandReply(message, user)
-                && database.trackUrban(serialize(entries, Entry::meaning), serialize(entries, Entry::example),
-                        serialize(entries, Entry::author), serialize(entries, Entry::date), message, results.term())
-                && database.queueDisabling(message)))
-        {
-            database.untrackExpiredMessage(message.getId());
+        if (!Cache.getDatabaseSource().trackUrban(message, user, results.term(), results.entries()))
             message.editMessageComponents(message.getComponentTree().asDisabled()).queue();
-        }
-    }
-
-    private static String serialize(List<Entry> entries, Function<Entry, String> field)
-    {
-        var values = new LinkedList<String>();
-        entries.forEach(entry -> values.add(field.apply(entry)));
-        return SerializationUtil.serializeBase64(values);
-    }
-
-    private static Results restore(UrbanState state)
-    {
-        List<String> meanings = SerializationUtil.deserializeBase64(state.meanings());
-        List<String> examples = SerializationUtil.deserializeBase64(state.examples());
-        List<String> authors = SerializationUtil.deserializeBase64(state.contributors());
-        List<String> dates = SerializationUtil.deserializeBase64(state.dates());
-        if (meanings.size() != examples.size() || meanings.size() != authors.size() || meanings.size() != dates.size())
-            throw new IllegalArgumentException("Inconsistent saved search");
-        var entries = new ArrayList<Entry>(meanings.size());
-        // Iterate sequentially: the legacy serialized columns store LinkedList instances.
-        var example = examples.iterator();
-        var author = authors.iterator();
-        var date = dates.iterator();
-        for (String meaning : meanings) entries.add(new Entry(meaning, example.next(), author.next(), date.next()));
-        return new Results(state.term(), entries);
     }
 
     public static void changePage(ButtonInteractionEvent event, ChangeType direction)
@@ -149,7 +112,7 @@ public final class UrbanDictionary
                 replyPrivately(event, "❌ You did not run this command!");
                 return;
             }
-            Results results = restore(state);
+            Results results = new Results(state.term(), state.entries());
             int current = state.page();
             if (current < 0 || current >= results.entries().size())
             {
@@ -166,7 +129,8 @@ public final class UrbanDictionary
             event.editComponents(page.buttons()).setEmbeds(page.embed()).queue(ignored -> {
                 try
                 {
-                    if (database.setUrbanPage(id, next)) database.resetExpiryTimestamp(id);
+                    if (!database.advanceUrbanPage(id, current, next))
+                        LOGGER.warn("Could not save page for Urban Dictionary message {}", id);
                 } finally
                 {
                     lease.close();

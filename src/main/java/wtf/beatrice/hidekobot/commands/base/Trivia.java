@@ -60,8 +60,7 @@ public final class Trivia
 
     public void trackMessage(Message message, User author)
     {
-        messages.trackRanCommandReply(message, author);
-        messages.queueDisabling(message);
+        messages.trackInteraction(message, author);
     }
 
     public static String getNoDMsError()

@@ -1,68 +1,123 @@
 package wtf.beatrice.hidekobot.datasources;
 
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.User;
+import net.dv8tion.jda.api.entities.channel.ChannelType;
+import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import wtf.beatrice.hidekobot.Cache;
+import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.nio.file.Path;
-import java.sql.DriverManager;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class InteractionExpiryTest
 {
+    private static final Instant START = Instant.parse("2026-12-03T10:00:00Z");
+    private static final ZoneId LOCAL_ZONE = ZoneId.of("Europe/Rome");
     @TempDir Path temp;
 
     @Test
-    void selectsOnlyDueRowsInExpiryOrderAndConsumesTheirState()
-            throws Exception
+    void retriesSurviveReopenWithoutReactivatingExpiredInteractions()
     {
         Path file = temp.resolve("expiry.sqlite");
-        var db = new DatabaseSource(file.toString());
-        var now = LocalDateTime.now().withNano(0);
-        assertTrue(db.connect());
+        var db = database(file, START);
         try
         {
-            assertTrue(db.initDb());
-            try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file);
-                 var expiry = connection.prepareStatement("INSERT INTO pending_disabled_messages VALUES ('1', '2', ?, ?)");
-                 var statement = connection.createStatement())
-            {
-                var format = DateTimeFormatter.ofPattern(Cache.getExpiryTimestampFormat());
-                for (int offset : List.of(600, -5, -10))
-                {
-                    expiry.setString(1, "id" + offset);
-                    expiry.setString(2, format.format(now.plusSeconds(offset)));
-                    expiry.executeUpdate();
-                }
-                statement.executeUpdate("INSERT INTO command_runners VALUES ('1', '2', 'id600', '42', 'TEXT'), ('1', '2', 'id-5', '42', 'TEXT')");
-                statement.executeUpdate("INSERT INTO urban_dictionary VALUES ('id600', 0, 'm', 'e', 'c', 'd', 'Term')");
-            }
-            assertEquals(List.of("id-10"), db.getDueMessageIds(now, 1));
-            assertEquals(List.of("id-10", "id-5"), db.getDueMessageIds(now, 10));
-            assertFalse(db.isUserTrackedFor("42", "id-5"));
-            var active = db.getPendingInteraction("id600");
-            assertNotNull(active);
-            assertEquals("42", active.userId());
-            assertFalse(active.isDue(now));
-            assertTrue(db.isUserTrackedFor("42", "id600"));
-            assertTrue(db.getPendingInteraction("id-5").isDue(now));
-            assertTrue(db.setUrbanPage("id600", 1));
-            assertEquals(1, db.getUrbanState("id600").page());
-            assertTrue(db.expireNow("id600", now));
-            assertTrue(db.getPendingInteraction("id600").isDue(now));
-            assertFalse(db.isUserTrackedFor("42", "id600"));
-            assertNull(db.getUrbanState("id600"));
-            assertTrue(db.untrackExpiredMessage("id600"));
-            assertNull(db.getPendingInteraction("id600"));
-            assertNull(db.getUrbanState("id600"));
-            assertFalse(db.setUrbanPage("id600", 1));
+            assertTrue(db.trackInteraction(message("10"), user("42")));
+            assertTrue(db.trackInteraction(message("11"), user("42")));
+            assertTrue(db.isUserTrackedFor("42", "10"));
+            assertFalse(db.isUserTrackedFor("99", "10"));
+            assertTrue(db.expireNow("10", START));
+            assertEquals(List.of("10"), db.getDueMessageIds(START, 1));
+            assertTrue(db.rescheduleCleanup("10", 1, START.plusSeconds(60)));
+            assertFalse(db.isUserTrackedFor("42", "10"));
+            assertTrue(db.getDueMessageIds(START, 10).isEmpty());
         } finally
         {
             db.close();
         }
+
+        var reopened = database(file, START.plusSeconds(40));
+        try
+        {
+            assertFalse(reopened.isUserTrackedFor("42", "10"));
+            assertEquals(1, reopened.getPendingInteraction("10").cleanupAttempts());
+            assertEquals(List.of("11"), reopened.getDueMessageIds(START.plusSeconds(40), 10));
+            assertEquals(List.of("11", "10"), reopened.getDueMessageIds(START.plusSeconds(60), 10));
+            assertTrue(reopened.untrackInteraction("10"));
+            assertNull(reopened.getPendingInteraction("10"));
+        } finally
+        {
+            reopened.close();
+        }
+    }
+
+    @Test
+    void persistsOwnerPageAndDeadlineTogether()
+    {
+        Path file = temp.resolve("urban.sqlite");
+        var first = database(file, START);
+        var definitions = List.of(new UrbanDefinition("One", "Example 1", "Author", ""),
+                new UrbanDefinition("Two", "Example 2", "Author", "2026-12-03"));
+        try
+        {
+            assertTrue(first.trackUrban(message("15"), user("42"), "Example", definitions));
+            assertFalse(first.trackInteraction(message("15"), user("99")));
+            assertEquals(new DatabaseSource.UrbanState("42", 0, "Example", definitions), first.getUrbanState("15"));
+        } finally
+        {
+            first.close();
+        }
+        var db = database(file, START.plusSeconds(10));
+        try
+        {
+            assertFalse(db.advanceUrbanPage("15", 1, 0));
+            assertEquals(START.plusSeconds(30), db.getPendingInteraction("15").expiresAt());
+            assertTrue(db.advanceUrbanPage("15", 0, 1));
+            var pending = db.getPendingInteraction("15");
+            assertEquals(START.plusSeconds(40), pending.expiresAt());
+            assertEquals(pending.expiresAt(), pending.cleanupAt());
+            assertEquals(new DatabaseSource.UrbanState("42", 1, "Example", definitions), db.getUrbanState("15"));
+        } finally
+        {
+            db.close();
+        }
+    }
+
+    private static DatabaseSource database(Path file, Instant instant)
+    {
+        var db = new DatabaseSource(file.toString(), Clock.fixed(instant, LOCAL_ZONE));
+        assertTrue(db.connect());
+        assertTrue(db.initDb());
+        return db;
+    }
+
+    private static Message message(String id)
+    {
+        var message = mock(Message.class);
+        var channel = mock(MessageChannelUnion.class);
+        var guild = mock(Guild.class);
+        when(message.getId()).thenReturn(id);
+        when(message.getChannel()).thenReturn(channel);
+        when(channel.getId()).thenReturn("2");
+        when(message.getChannelType()).thenReturn(ChannelType.TEXT);
+        when(message.getGuild()).thenReturn(guild);
+        when(guild.getId()).thenReturn("1");
+        return message;
+    }
+
+    private static User user(String id)
+    {
+        var user = mock(User.class);
+        when(user.getId()).thenReturn(id);
+        return user;
     }
 }

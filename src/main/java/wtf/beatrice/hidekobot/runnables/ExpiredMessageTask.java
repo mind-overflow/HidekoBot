@@ -2,7 +2,6 @@ package wtf.beatrice.hidekobot.runnables;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Message;
-import net.dv8tion.jda.api.entities.channel.ChannelType;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.exceptions.PermissionException;
@@ -15,14 +14,10 @@ import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 public final class ExpiredMessageTask implements Runnable
 {
@@ -33,11 +28,10 @@ public final class ExpiredMessageTask implements Runnable
     private final DatabaseSource messages;
     private final JDA api;
     private final Clock clock;
-    private final Map<String, Retry> retries = new ConcurrentHashMap<>();
 
     public ExpiredMessageTask(DatabaseSource messages, JDA api)
     {
-        this(messages, api, Clock.systemDefaultZone());
+        this(messages, api, Clock.systemUTC());
     }
 
     ExpiredMessageTask(DatabaseSource messages, JDA api, Clock clock)
@@ -50,54 +44,49 @@ public final class ExpiredMessageTask implements Runnable
     @Override
     public void run()
     {
-        Instant now = clock.instant();
-        var delayed = retries.entrySet().stream().filter(entry -> entry.getValue().nextAttempt().isAfter(now))
-                .map(Map.Entry::getKey).collect(Collectors.toSet());
-        LocalDateTime cutoff = LocalDateTime.ofInstant(now, clock.getZone());
-        messages.getDueMessageIds(cutoff, BATCH_SIZE + delayed.size()).stream()
-                .filter(id -> !delayed.contains(id)).distinct().limit(BATCH_SIZE)
-                .forEach(id -> disable(id, cutoff, false));
+        Instant cutoff = clock.instant();
+        for (String id : messages.getDueMessageIds(cutoff, BATCH_SIZE)) disable(id, cutoff, false);
     }
 
     /** Invalidate an active control before attempting to disable it, e.g. when a trivia round ends. */
     public void expireNow(String id)
     {
-        disable(id, LocalDateTime.now(clock), true);
+        disable(id, clock.instant(), true);
     }
 
-    void disable(String id, LocalDateTime cutoff, boolean force)
+    void disable(String id, Instant cutoff, boolean force)
     {
         var lease = MessageInteractionGuard.tryAcquire(id);
         if (lease == null) return;
         boolean queued = false;
+        int failures = 0;
         try
         {
-            var retry = retries.get(id);
-            if (retry != null && retry.nextAttempt().isAfter(clock.instant())) return;
             // Re-read under the same lease used by pagination, which can extend the deadline.
             var pending = messages.getPendingInteraction(id);
-            if (pending == null)
+            if (pending == null) return;
+            if (pending.isExpired(cutoff))
             {
-                retries.remove(id);
-                return;
-            }
-            if (!pending.isDue(cutoff) && (!force || !messages.expireNow(id, cutoff))) return;
+                if (!pending.isCleanupDue(cutoff)) return;
+                failures = pending.cleanupAttempts();
+            } else if (!force || !messages.expireNow(id, cutoff)) return;
 
             var lookup = retrieve(id, pending);
             if (lookup == null)
             {
-                finish(id, null, lease);
+                finish(id, failures, null, lease);
                 return;
             }
+            int previousFailures = failures;
             lookup.timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit().thenCompose(message ->
                     message.getComponents().isEmpty() ? CompletableFuture.completedFuture(null)
                             : message.editMessageComponents(message.getComponentTree().asDisabled())
                                     .timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit())
-                    .whenComplete((message, error) -> finish(id, error, lease));
+                    .whenComplete((message, error) -> finish(id, previousFailures, error, lease));
             queued = true;
         } catch (RuntimeException error)
         {
-            finish(id, error, lease);
+            finish(id, failures, error, lease);
         } finally
         {
             if (!queued) lease.close();
@@ -106,44 +95,39 @@ public final class ExpiredMessageTask implements Runnable
 
     private RestAction<Message> retrieve(String id, PendingInteraction pending)
     {
-        if (pending.channelType() == null) return null;
-        ChannelType type = ChannelType.valueOf(pending.channelType());
-        if (!type.isMessage()) return null;
-        if (!type.isGuild())
+        if (pending.guildId() == null)
         {
             var cached = api.getPrivateChannelById(pending.channelId());
             if (cached != null) return cached.retrieveMessageById(id);
-            return pending.userId() == null ? null : api.openPrivateChannelById(pending.userId())
+            return pending.ownerId() == null ? null : api.openPrivateChannelById(pending.ownerId())
                     .flatMap(channel -> channel.retrieveMessageById(id));
         }
         var guild = api.getGuildById(pending.guildId());
+        if (guild == null && api.isUnavailable(Long.parseUnsignedLong(pending.guildId())))
+            throw new IllegalStateException("Guild temporarily unavailable");
         var channel = guild == null ? null : guild.getChannelById(GuildMessageChannel.class, pending.channelId());
         return channel == null || channel.isDetached() || channel.isObfuscated() ? null : channel.retrieveMessageById(id);
     }
 
-    private void finish(String id, Throwable error, MessageInteractionGuard.Lease lease)
+    private void finish(String id, int failures, Throwable error, MessageInteractionGuard.Lease lease)
     {
         try (lease)
         {
             if (error == null || isPermanent(error))
             {
-                messages.untrackExpiredMessage(id);
-                retries.remove(id);
+                messages.untrackInteraction(id);
                 return;
             }
 
-            var previous = retries.get(id);
-            int failures = previous == null ? 0 : previous.failures();
-            if (failures == RETRY_SECONDS.size())
+            if (failures >= RETRY_SECONDS.size())
             {
                 LOGGER.warn("Could not disable expired interaction {} after {} attempts ({})",
                         id, failures + 1, unwrap(error).getClass().getSimpleName());
-                messages.untrackExpiredMessage(id);
-                retries.remove(id);
+                messages.untrackInteraction(id);
                 return;
             }
-            retries.put(id, new Retry(failures + 1, clock.instant().plusSeconds(RETRY_SECONDS.get(failures))));
-            LOGGER.debug("Will retry disabling expired interaction {} ({})", id, unwrap(error).getClass().getSimpleName());
+            if (messages.rescheduleCleanup(id, failures + 1, clock.instant().plusSeconds(RETRY_SECONDS.get(failures))))
+                LOGGER.debug("Will retry disabling expired interaction {} ({})", id, unwrap(error).getClass().getSimpleName());
         }
     }
 
@@ -165,6 +149,4 @@ public final class ExpiredMessageTask implements Runnable
         while (error instanceof CompletionException && error.getCause() != null) error = error.getCause();
         return error;
     }
-
-    private record Retry(int failures, Instant nextAttempt) { }
 }
