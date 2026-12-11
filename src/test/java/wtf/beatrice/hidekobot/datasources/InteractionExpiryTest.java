@@ -52,6 +52,10 @@ class InteractionExpiryTest
             assertTrue(db.getPendingInteraction("id-5").isDue(now));
             assertTrue(db.setUrbanPage("id600", 1));
             assertEquals(1, db.getUrbanState("id600").page());
+            assertTrue(db.expireNow("id600", now));
+            assertTrue(db.getPendingInteraction("id600").isDue(now));
+            assertFalse(db.isUserTrackedFor("42", "id600"));
+            assertNull(db.getUrbanState("id600"));
             assertTrue(db.untrackExpiredMessage("id600"));
             assertNull(db.getPendingInteraction("id600"));
             assertNull(db.getUrbanState("id600"));

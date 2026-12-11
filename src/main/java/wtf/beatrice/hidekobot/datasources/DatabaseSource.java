@@ -137,6 +137,13 @@ public class DatabaseSource
                 row.getString("user_id"), row.getString("channel_type"), row.getString("expiry_timestamp")) : null, messageId);
     }
 
+    public synchronized boolean expireNow(String messageId, LocalDateTime cutoff)
+    {
+        String now = EXPIRY_FORMAT.format(cutoff);
+        return write("UPDATE pending_disabled_messages SET expiry_timestamp = ? WHERE message_id = ? AND expiry_timestamp > ?",
+                now, messageId, now);
+    }
+
     public synchronized boolean untrackExpiredMessage(String messageId)
     {
         if (connection == null) return false;

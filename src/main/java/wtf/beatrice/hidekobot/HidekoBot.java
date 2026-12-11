@@ -94,9 +94,9 @@ public class HidekoBot
         String botUserId = jda.getSelfUser().getId();
         Cache.setBotApplicationId(botUserId);
         Cache.setVerbose(Arrays.asList(args).contains("verbose"));
-        registerListeners(jda, database);
+        var expiry = registerListeners(jda, database);
         CommandUtil.updateSlashCommands(Arrays.asList(args).contains("refresh"));
-        startTasks();
+        startTasks(expiry);
 
         jda.getPresence().setStatus(OnlineStatus.ONLINE);
         LOGGER.info("\n\n{}\nv{} - bot is ready!\n", FormatUtil.getLogo(), Cache.getBotVersion());
@@ -138,10 +138,11 @@ public class HidekoBot
         }
     }
 
-    static void registerListeners(JDA api, DatabaseSource messages)
+    static ExpiredMessageTask registerListeners(JDA api, DatabaseSource messages)
     {
+        var expiry = new ExpiredMessageTask(messages, api);
         Trivia trivia = new Trivia(new OpenTriviaClient(), Cache.getTaskScheduler(), messages,
-                id -> CommandUtil.disableExpired(id, messages, api), Cache.getBotColor());
+                expiry::expireNow, Cache.getBotColor());
         SlashCommandListener slashCommandListener = new SlashCommandListener(COMMANDS);
         SlashCommandCompletionListener slashCommandCompletionListener = new SlashCommandCompletionListener();
         AvatarCommand avatarCommand = new AvatarCommand();
@@ -196,12 +197,13 @@ public class HidekoBot
         Cache.setMessageCommandListener(messageCommandListener);
         api.addEventListener(messageCommandListener, slashCommandListener, slashCommandCompletionListener,
                 new ButtonInteractionListener(trivia), new SelectMenuInteractionListener(COMMANDS, trivia));
+        return expiry;
     }
 
-    private static void startTasks()
+    private static void startTasks(ExpiredMessageTask expiry)
     {
         ScheduledExecutorService scheduler = Cache.getTaskScheduler();
-        schedule(scheduler, "message expiration", new ExpiredMessageTask(), 5, 5);
+        schedule(scheduler, "message expiration", expiry, 5, 5);
         schedule(scheduler, "presence", new StatusUpdateTask(), 0, 300);
         schedule(INTEGRATIONS, "heartbeat", new HeartBeatTask(), 10, 30);
         String randomOrgKey = Cache.getRandomOrgApiKey();

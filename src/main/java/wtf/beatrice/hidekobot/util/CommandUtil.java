@@ -2,25 +2,16 @@ package wtf.beatrice.hidekobot.util;
 
 
 import net.dv8tion.jda.api.JDA;
-import net.dv8tion.jda.api.entities.Guild;
-import net.dv8tion.jda.api.entities.Message;
-import net.dv8tion.jda.api.entities.User;
-import net.dv8tion.jda.api.entities.channel.ChannelType;
-import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
-import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
-import net.dv8tion.jda.api.requests.RestAction;
 import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.HidekoBot;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
-import wtf.beatrice.hidekobot.datasources.DatabaseSource.PendingInteraction;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -67,7 +58,7 @@ public class CommandUtil
                 };
                 try
                 {
-                    event.getMessage().delete().queue(ignored -> finishExpiry(id, database, lease), error -> failed.run());
+                    event.getMessage().delete().queue(ignored -> finishDeletion(id, database, lease), error -> failed.run());
                 } catch (RuntimeException e)
                 {
                     failed.run();
@@ -125,73 +116,7 @@ public class CommandUtil
     }
 
 
-    /** Close a tracked message immediately, e.g. when a trivia round ends. */
-    public static void disableExpired(String messageId, DatabaseSource database, JDA api)
-    {
-        disableTrackedMessage(messageId, null, database, api);
-    }
-
-    public static void disableDueMessage(String messageId, LocalDateTime cutoff)
-    {
-        disableTrackedMessage(messageId, cutoff, Cache.getDatabaseSource(), HidekoBot.getAPI());
-    }
-
-    static void disableTrackedMessage(String id, LocalDateTime cutoff, DatabaseSource database, JDA api)
-    {
-        var lease = MessageInteractionGuard.tryAcquire(id);
-        if (lease == null) return;
-        boolean queued = false;
-        Runnable finish = () -> finishExpiry(id, database, lease);
-        try
-        {
-            // Read after acquiring the lease: a page change may have extended the original deadline.
-            PendingInteraction pending = database.getPendingInteraction(id);
-            if (pending == null || (cutoff != null && !pending.isDue(cutoff))) return;
-
-            var lookup = retrieveTrackedMessage(id, pending, api);
-            if (lookup == null)
-            {
-                finish.run();
-                return;
-            }
-            lookup.queue(message -> {
-                try
-                {
-                    message.editMessageComponents(message.getComponentTree().asDisabled())
-                            .queue(ignored -> finish.run(), error -> finish.run());
-                } catch (RuntimeException e)
-                {
-                    LOGGER.warn("Could not disable expired message {} ({})", id, e.getClass().getSimpleName());
-                    finish.run();
-                }
-            }, error -> finish.run());
-            queued = true;
-        } catch (RuntimeException e)
-        {
-            LOGGER.warn("Could not look up expired message {} ({})", id, e.getClass().getSimpleName());
-            finish.run();
-        } finally
-        {
-            if (!queued) lease.close();
-        }
-    }
-
-    private static RestAction<Message> retrieveTrackedMessage(String id, PendingInteraction pending, JDA api)
-    {
-        if (pending.channelType() == null) return null;
-        ChannelType type = ChannelType.valueOf(pending.channelType());
-        if (!type.isMessage()) return null;
-        if (!type.isGuild())
-        {
-            return pending.userId() == null ? null : api.retrieveUserById(pending.userId())
-                    .flatMap(User::openPrivateChannel).flatMap(channel -> channel.retrieveMessageById(id));
-        }
-        Guild guild = api.getGuildById(pending.guildId());
-        MessageChannel channel = guild == null ? null : guild.getChannelById(GuildMessageChannel.class, pending.channelId());
-        return channel == null || channel.isDetached() || channel.isObfuscated() ? null : channel.retrieveMessageById(id);
-    }
-
-    private static void finishExpiry(String id, DatabaseSource database, MessageInteractionGuard.Lease lease)
+    private static void finishDeletion(String id, DatabaseSource database, MessageInteractionGuard.Lease lease)
     {
         try (lease)
         {
