@@ -10,6 +10,8 @@ import org.junit.jupiter.api.io.TempDir;
 import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -17,6 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static wtf.beatrice.hidekobot.datasources.DatabaseSource.InteractionAccess.*;
 
 class InteractionExpiryTest
 {
@@ -33,12 +36,13 @@ class InteractionExpiryTest
         {
             assertTrue(db.trackInteraction(message("10"), user("42")));
             assertTrue(db.trackInteraction(message("11"), user("42")));
-            assertTrue(db.isUserTrackedFor("42", "10"));
-            assertFalse(db.isUserTrackedFor("99", "10"));
+            assertEquals(ALLOWED, db.checkInteractionAccess("42", "10"));
+            assertEquals(NOT_OWNER, db.checkInteractionAccess("99", "10"));
+            assertEquals(EXPIRED, db.checkInteractionAccess("42", "missing"));
             assertTrue(db.expireNow("10", START));
             assertEquals(List.of("10"), db.getDueMessageIds(START, 1));
             assertTrue(db.rescheduleCleanup("10", 1, START.plusSeconds(60)));
-            assertFalse(db.isUserTrackedFor("42", "10"));
+            assertEquals(EXPIRED, db.checkInteractionAccess("42", "10"));
             assertTrue(db.getDueMessageIds(START, 10).isEmpty());
         } finally
         {
@@ -48,7 +52,7 @@ class InteractionExpiryTest
         var reopened = database(file, START.plusSeconds(40));
         try
         {
-            assertFalse(reopened.isUserTrackedFor("42", "10"));
+            assertEquals(EXPIRED, reopened.checkInteractionAccess("42", "10"));
             assertEquals(1, reopened.getPendingInteraction("10").cleanupAttempts());
             assertEquals(List.of("11"), reopened.getDueMessageIds(START.plusSeconds(40), 10));
             assertEquals(List.of("11", "10"), reopened.getDueMessageIds(START.plusSeconds(60), 10));
@@ -86,6 +90,27 @@ class InteractionExpiryTest
             assertEquals(START.plusSeconds(40), pending.expiresAt());
             assertEquals(pending.expiresAt(), pending.cleanupAt());
             assertEquals(new DatabaseSource.UrbanState("42", 1, "Example", definitions), db.getUrbanState("15"));
+        } finally
+        {
+            db.close();
+        }
+    }
+
+    @Test
+    void lockedStorageDoesNotReportAnAuthorizationMissOrAnExpiredPage() throws SQLException
+    {
+        Path file = temp.resolve("locked.sqlite");
+        var db = new DatabaseSource(file.toUri() + "?busy_timeout=10", Clock.fixed(START, LOCAL_ZONE));
+        assertTrue(db.connect());
+        assertTrue(db.initDb());
+        try (var writer = DriverManager.getConnection("jdbc:sqlite:" + file); var statement = writer.createStatement())
+        {
+            assertTrue(db.trackUrban(message("15"), user("42"), "Example", List.of()));
+            statement.execute("BEGIN EXCLUSIVE");
+            assertThrows(DatabaseSource.StorageException.class, () -> db.checkInteractionAccess("42", "15"));
+            assertThrows(DatabaseSource.StorageException.class, () -> db.getUrbanState("15"));
+            statement.execute("ROLLBACK");
+            assertEquals(ALLOWED, db.checkInteractionAccess("42", "15"));
         } finally
         {
             db.close();

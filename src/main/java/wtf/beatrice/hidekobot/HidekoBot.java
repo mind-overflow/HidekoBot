@@ -196,7 +196,7 @@ public class HidekoBot
         Cache.setSlashCommandCompletionListener(slashCommandCompletionListener);
         Cache.setMessageCommandListener(messageCommandListener);
         api.addEventListener(messageCommandListener, slashCommandListener, slashCommandCompletionListener,
-                new ButtonInteractionListener(trivia), new SelectMenuInteractionListener(COMMANDS, trivia));
+                new ButtonInteractionListener(COMMANDS, trivia, messages), new SelectMenuInteractionListener(COMMANDS, trivia));
         return expiry;
     }
 

@@ -10,32 +10,23 @@ import wtf.beatrice.hidekobot.util.CommandExecutor;
 
 public class SelectMenuInteractionListener extends ListenerAdapter
 {
-
     private static final Logger LOGGER = LoggerFactory.getLogger(SelectMenuInteractionListener.class);
-    private final CommandExecutor executor;
+    private final DeferredComponents deferred;
     private final Trivia trivia;
 
     public SelectMenuInteractionListener(CommandExecutor executor, Trivia trivia)
     {
-        this.executor = executor;
+        deferred = new DeferredComponents(executor);
         this.trivia = trivia;
     }
 
     @Override
     public void onStringSelectInteraction(StringSelectInteractionEvent event)
     {
-        switch (event.getComponentId())
-        {
-
-            // trivia
-            case "trivia_categories" -> {
-                var onFailure = CommandErrors.forInteraction(event.getComponentId(), event);
-                if (!executor.tryExecute(event.getComponentId(), () -> CommandErrors.run(() -> trivia.handleMenuSelection(event), onFailure)))
-                    event.reply(CommandErrors.BUSY).setEphemeral(true).queue();
-            }
-
-            // error handling
-            default -> LOGGER.warn("Received unhandled {}", event.getClass().getSimpleName());
-        }
+        String id = event.getComponentId();
+        if ("trivia_categories".equals(id))
+            CommandErrors.run(() -> deferred.dispatch(id, event, hook -> trivia.handleMenuSelection(event, hook)),
+                    CommandErrors.forInteraction(id, event));
+        else LOGGER.warn("Received unhandled {}", event.getClass().getSimpleName());
     }
 }

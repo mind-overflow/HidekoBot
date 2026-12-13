@@ -9,6 +9,7 @@ import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
+import net.dv8tion.jda.api.interactions.InteractionHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
@@ -25,6 +26,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 public final class Trivia
@@ -138,20 +140,26 @@ public final class Trivia
         }
     }
 
-    public void handleMenuSelection(StringSelectInteractionEvent event)
+    public void handleMenuSelection(StringSelectInteractionEvent event, InteractionHook hook)
     {
-        // check if the user interacting is the same one who ran the command
         User author = event.getUser();
-        if (!messages.isUserTrackedFor(author.getId(), event.getMessageId()))
+        switch (messages.checkInteractionAccess(author.getId(), event.getMessageId()))
         {
-            event.reply("❌ You did not run this command!").setEphemeral(true).queue();
-            return;
+            case NOT_OWNER -> {
+                hook.sendMessage("❌ You did not run this command!").setEphemeral(true).queue();
+                return;
+            }
+            case EXPIRED -> {
+                hook.sendMessage("This trivia menu has expired. Run the command again.").setEphemeral(true).queue();
+                return;
+            }
+            case ALLOWED -> { }
         }
 
         List<SelectOption> selected = event.getSelectedOptions();
         if (selected.isEmpty())
         {
-            event.reply("Choose a trivia category first.").setEphemeral(true).queue();
+            hook.sendMessage("Choose a trivia category first.").setEphemeral(true).queue();
             return;
         }
         SelectOption option = selected.getFirst();
@@ -161,39 +169,44 @@ public final class Trivia
             category = new TriviaCategory(option.getLabel(), Integer.parseInt(option.getValue()));
         } catch (NumberFormatException e)
         {
-            event.reply("That trivia category is no longer available.").setEphemeral(true).queue();
+            hook.sendMessage("That trivia category is no longer available.").setEphemeral(true).queue();
             return;
         }
         if (!(event.getChannel() instanceof TextChannel channel) || channel.isDetached() || channel.isObfuscated())
         {
-            event.reply(getChannelAccessError()).setEphemeral(true).queue();
+            hook.sendMessage(getChannelAccessError()).setEphemeral(true).queue();
             return;
         }
         String channelId = channel.getId();
         TriviaSession session = new TriviaSession();
         if (sessions.putIfAbsent(channelId, session) != null)
         {
-            event.reply(getTriviaAlreadyRunningError()).setEphemeral(true).queue();
+            hook.sendMessage(getTriviaAlreadyRunningError()).setEphemeral(true).queue();
             return;
         }
 
         try
         {
-            event.reply("Starting new Trivia session!").queue();
-            List<TriviaQuestion> questions = client.questions(category.categoryId());
+            Message announcement = hook.sendMessage("Starting new Trivia session!").timeout(10, TimeUnit.SECONDS).complete();
+            List<TriviaQuestion> questions;
+            try
+            {
+                questions = client.questions(category.categoryId());
+            } catch (OpenTriviaClient.Failure e)
+            {
+                endSession(channelId, session);
+                String error = switch (e.reason())
+                {
+                    case RATE_LIMITED -> "Trivia is receiving too many requests. Try again in a moment.";
+                    case NO_QUESTIONS -> "There aren't enough questions in this category. Try another one.";
+                    case UNAVAILABLE -> "Couldn't start trivia. Please try again later.";
+                };
+                hook.editMessageById(announcement.getId(), error).queue();
+                return;
+            }
             expireButtons.accept(event.getMessageId());
             new TriviaTask(channel, category, questions, session, timer, color,
                     message -> trackMessage(message, author), expireButtons, () -> endSession(channelId, session)).scheduleNext(0);
-        } catch (OpenTriviaClient.Failure e)
-        {
-            endSession(channelId, session);
-            String error = switch (e.reason())
-            {
-                case RATE_LIMITED -> "Trivia is receiving too many requests. Try again in a moment.";
-                case NO_QUESTIONS -> "There aren't enough questions in this category. Try another one.";
-                case UNAVAILABLE -> "Couldn't start trivia. Please try again later.";
-            };
-            event.getHook().editOriginal(error).queue();
         } catch (RuntimeException e)
         {
             endSession(channelId, session);

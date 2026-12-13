@@ -7,24 +7,15 @@ import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
-import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Failure;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
-import wtf.beatrice.hidekobot.datasources.DatabaseSource;
-import wtf.beatrice.hidekobot.datasources.DatabaseSource.UrbanState;
-import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
 
 import java.util.LinkedList;
 import java.util.List;
 
 public final class UrbanDictionary
 {
-    private static final Logger LOGGER = LoggerFactory.getLogger(UrbanDictionary.class);
-    private static final String EXPIRED = "These Urban Dictionary results have expired. Run the command again.";
-
     private UrbanDictionary() { }
 
     public static LinkedList<String> getCommandLabels()
@@ -82,78 +73,4 @@ public final class UrbanDictionary
         if (!Cache.getDatabaseSource().trackUrban(message, user, results.term(), results.entries()))
             message.editMessageComponents(message.getComponentTree().asDisabled()).queue();
     }
-
-    public static void changePage(ButtonInteractionEvent event, ChangeType direction)
-    {
-        changePage(event, direction, Cache.getDatabaseSource());
-    }
-
-    static void changePage(ButtonInteractionEvent event, ChangeType direction, DatabaseSource database)
-    {
-        String id = event.getMessageId();
-        var lease = MessageInteractionGuard.tryAcquire(id);
-        if (lease == null)
-        {
-            replyPrivately(event, MessageInteractionGuard.BUSY);
-            return;
-        }
-
-        boolean queued = false;
-        try
-        {
-            UrbanState state = database.getUrbanState(id);
-            if (state == null)
-            {
-                replyPrivately(event, EXPIRED);
-                return;
-            }
-            if (!state.ownerId().equals(event.getUser().getId()))
-            {
-                replyPrivately(event, "❌ You did not run this command!");
-                return;
-            }
-            Results results = new Results(state.term(), state.entries());
-            int current = state.page();
-            if (current < 0 || current >= results.entries().size())
-            {
-                replyPrivately(event, EXPIRED);
-                return;
-            }
-            int next = current + (direction == ChangeType.NEXT ? 1 : -1);
-            if (next < 0 || next >= results.entries().size())
-            {
-                replyPrivately(event, "There is no page in that direction.");
-                return;
-            }
-            PageView page = render(results, event.getUser(), next);
-            event.editComponents(page.buttons()).setEmbeds(page.embed()).queue(ignored -> {
-                try
-                {
-                    if (!database.advanceUrbanPage(id, current, next))
-                        LOGGER.warn("Could not save page for Urban Dictionary message {}", id);
-                } finally
-                {
-                    lease.close();
-                }
-            }, error -> {
-                lease.close();
-                LOGGER.warn("Could not edit Urban Dictionary message {} ({})", id, error.getClass().getSimpleName());
-            });
-            queued = true;
-        } catch (RuntimeException e)
-        {
-            LOGGER.warn("Could not update Urban Dictionary message {} ({})", id, e.getClass().getSimpleName());
-            if (!event.isAcknowledged()) replyPrivately(event, EXPIRED);
-        } finally
-        {
-            if (!queued) lease.close();
-        }
-    }
-
-    private static void replyPrivately(ButtonInteractionEvent event, String message)
-    {
-        event.reply(message).setEphemeral(true).queue();
-    }
-
-    public enum ChangeType { NEXT, PREVIOUS }
 }

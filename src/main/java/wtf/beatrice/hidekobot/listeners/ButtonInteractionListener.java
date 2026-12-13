@@ -4,11 +4,10 @@ import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wtf.beatrice.hidekobot.commands.base.CoinFlip;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
-import wtf.beatrice.hidekobot.commands.base.UrbanDictionary;
+import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.util.CommandErrors;
-import wtf.beatrice.hidekobot.util.CommandUtil;
+import wtf.beatrice.hidekobot.util.CommandExecutor;
 
 import java.util.Locale;
 
@@ -17,10 +16,14 @@ public class ButtonInteractionListener extends ListenerAdapter
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ButtonInteractionListener.class);
     private final Trivia trivia;
+    private final DeferredComponents deferred;
+    private final TrackedButtons tracked;
 
-    public ButtonInteractionListener(Trivia trivia)
+    public ButtonInteractionListener(CommandExecutor executor, Trivia trivia, DatabaseSource messages)
     {
         this.trivia = trivia;
+        deferred = new DeferredComponents(executor);
+        tracked = new TrackedButtons(messages);
     }
 
     @Override
@@ -31,30 +34,18 @@ public class ButtonInteractionListener extends ListenerAdapter
 
     private void dispatch(ButtonInteractionEvent event)
     {
-        switch (event.getComponentId().toLowerCase(Locale.ROOT))
+        String id = event.getComponentId().toLowerCase(Locale.ROOT);
+        switch (id)
         {
-
-            // coinflip
-            case "coinflip_reflip" -> CoinFlip.buttonReFlip(event);
-
-            // generic dismiss button
-            case "generic_dismiss" -> CommandUtil.delete(event);
-
-            // urban dictionary navigation
-            case "urban_nextpage" -> UrbanDictionary.changePage(event, UrbanDictionary.ChangeType.NEXT);
-            case "urban_previouspage" -> UrbanDictionary.changePage(event, UrbanDictionary.ChangeType.PREVIOUS);
-
-            // trivia
+            case "coinflip_reflip" -> deferred.dispatch(id, event, hook -> tracked.reflip(event, hook));
+            case "generic_dismiss" -> deferred.dispatch(id, event, hook -> tracked.delete(event, hook));
+            case "urban_nextpage" -> deferred.dispatch(id, event, hook -> tracked.changePage(event, hook, 1));
+            case "urban_previouspage" -> deferred.dispatch(id, event, hook -> tracked.changePage(event, hook, -1));
             case "trivia_correct" -> trivia.handleAnswer(event, Trivia.AnswerType.CORRECT);
             case "trivia_wrong_1", "trivia_wrong_2", "trivia_wrong_3" ->
                     trivia.handleAnswer(event, Trivia.AnswerType.WRONG);
-
-            // error handling
             default -> LOGGER.warn("Received unhandled {}", event.getClass().getSimpleName());
-
-
         }
-
     }
 
 }

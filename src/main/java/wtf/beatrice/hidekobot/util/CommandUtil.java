@@ -2,14 +2,12 @@ package wtf.beatrice.hidekobot.util;
 
 
 import net.dv8tion.jda.api.JDA;
-import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.HidekoBot;
-import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 
 import java.util.List;
@@ -26,51 +24,6 @@ public class CommandUtil
     {
         throw new IllegalStateException("Utility class");
     }
-
-    /**
-     * Function to delete a message when a user clicks the "delete" button attached to that message.
-     * This will check in the database if that user ran the command originally.
-     *
-     * @param event the button interaction event.
-     */
-    public static void delete(ButtonInteractionEvent event)
-    {
-        String id = event.getMessageId();
-        var lease = MessageInteractionGuard.tryAcquire(id);
-        if (lease == null)
-        {
-            event.reply(MessageInteractionGuard.BUSY).setEphemeral(true).queue();
-            return;
-        }
-        var database = Cache.getDatabaseSource();
-        boolean queued = false;
-        try
-        {
-            if (!database.isUserTrackedFor(event.getUser().getId(), id))
-            {
-                event.reply("❌ You did not run this command!").setEphemeral(true).queue();
-                return;
-            }
-            event.deferEdit().queue(hook -> {
-                Runnable failed = () -> {
-                    lease.close();
-                    hook.sendMessage("I couldn't delete that message.").setEphemeral(true).queue();
-                };
-                try
-                {
-                    event.getMessage().delete().queue(ignored -> finishDeletion(id, database, lease), error -> failed.run());
-                } catch (RuntimeException e)
-                {
-                    failed.run();
-                }
-            }, error -> lease.close());
-            queued = true;
-        } finally
-        {
-            if (!queued) lease.close();
-        }
-    }
-
 
     /**
      * Method to update slash commands registered on Discord's side.
@@ -115,12 +68,4 @@ public class CommandUtil
         return command.getType() + ":" + command.getName();
     }
 
-
-    private static void finishDeletion(String id, DatabaseSource database, MessageInteractionGuard.Lease lease)
-    {
-        try (lease)
-        {
-            database.untrackInteraction(id);
-        }
-    }
 }

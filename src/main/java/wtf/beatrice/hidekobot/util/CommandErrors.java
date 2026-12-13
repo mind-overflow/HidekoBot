@@ -5,10 +5,12 @@ import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.exceptions.HttpException;
 import net.dv8tion.jda.api.exceptions.PermissionException;
 import net.dv8tion.jda.api.exceptions.RateLimitedException;
+import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback;
 import net.dv8tion.jda.api.requests.ErrorResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import wtf.beatrice.hidekobot.datasources.DatabaseSource.StorageException;
 
 import java.io.IOException;
 import java.util.List;
@@ -50,12 +52,20 @@ public final class CommandErrors
                 interaction.reply(text).setEphemeral(true).queue(ignored -> { }, error -> reportReplyFailure(operation, error));
                 return;
             }
-            var hook = interaction.getHook();
-            if (hook.isExpired()) return;
-            // JDA uses the first hook message to complete a deferReply, inheriting its visibility.
-            // If there was already a response (or this was a deferEdit), send a private follow-up instead.
-            hook.sendMessage(text).setEphemeral(true).queue(ignored -> { }, error -> reportReplyFailure(operation, error));
+            // the first hook message may complete a deferReply, inheriting its visibility
+            sendThroughHook(operation, interaction.getHook(), text);
         });
+    }
+
+    public static Consumer<Throwable> forDeferredInteraction(String operation, InteractionHook hook)
+    {
+        return reporter(operation, text -> sendThroughHook(operation, hook, text));
+    }
+
+    private static void sendThroughHook(String operation, InteractionHook hook, String text)
+    {
+        if (!hook.isExpired())
+            hook.sendMessage(text).setEphemeral(true).queue(ignored -> { }, error -> reportReplyFailure(operation, error));
     }
 
     public static Consumer<Throwable> forMessage(String operation, Message message)
@@ -91,7 +101,7 @@ public final class CommandErrors
         if (failure instanceof NumberFormatException) return INVALID_INPUT;
         if (failure instanceof PermissionException) return PERMISSION_DENIED;
         if (failure instanceof IOException || failure instanceof TimeoutException
-                || failure instanceof HttpException || failure instanceof RateLimitedException)
+                || failure instanceof HttpException || failure instanceof RateLimitedException || failure instanceof StorageException)
             return UNAVAILABLE;
         if (failure instanceof ErrorResponseException discord)
         {

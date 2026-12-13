@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static wtf.beatrice.hidekobot.datasources.DatabaseSource.InteractionAccess.*;
 
 class LegacyInteractionMigrationTest
 {
@@ -67,13 +68,13 @@ class LegacyInteractionMigrationTest
             assertTrue(db.initDb());
             assertTrue(db.initDb());
             assertEquals(new DatabaseSource.UrbanState("42", 1, "Example", entries), db.getUrbanState("active"));
-            assertTrue(db.isUserTrackedFor("42", "active"));
-            assertFalse(db.isUserTrackedFor("99", "active"));
+            assertEquals(ALLOWED, db.checkInteractionAccess("42", "active"));
+            assertEquals(NOT_OWNER, db.checkInteractionAccess("99", "active"));
             assertEquals(START.plusSeconds(25), db.getPendingInteraction("active").expiresAt());
             assertEquals(START.plusSeconds(25), db.getPendingInteraction("active").cleanupAt());
             assertNull(db.getPendingInteraction("dm").guildId());
-            assertTrue(db.isUserTrackedFor("43", "dm"));
-            assertFalse(db.isUserTrackedFor("42", "broken"));
+            assertEquals(ALLOWED, db.checkInteractionAccess("43", "dm"));
+            assertEquals(EXPIRED, db.checkInteractionAccess("42", "broken"));
             assertNull(db.getUrbanState("broken"));
             assertNull(db.getPendingInteraction("orphan").ownerId());
             assertEquals(Set.of("broken", "orphan", "no-expiry", "bad-date"), Set.copyOf(db.getDueMessageIds(START, 10)));

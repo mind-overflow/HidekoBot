@@ -147,11 +147,14 @@ public class DatabaseSource
                 expiresAt, expiresAt, term, 0, json);
     }
 
-    public synchronized boolean isUserTrackedFor(String userId, String messageId)
+    public synchronized InteractionAccess checkInteractionAccess(String userId, String messageId)
     {
-        return Boolean.TRUE.equals(read("""
-                SELECT 1 FROM tracked_interactions WHERE message_id = ? AND owner_id = ? AND expires_at > ?
-                """, ResultSet::next, messageId, userId, clock.millis()));
+        return readRequired("""
+                SELECT owner_id FROM tracked_interactions WHERE message_id = ? AND expires_at > ?
+                """, row -> {
+            if (!row.next()) return InteractionAccess.EXPIRED;
+            return userId.equals(row.getString("owner_id")) ? InteractionAccess.ALLOWED : InteractionAccess.NOT_OWNER;
+        }, messageId, clock.millis());
     }
 
     public synchronized List<String> getDueMessageIds(Instant cutoff, int limit)
@@ -201,7 +204,7 @@ public class DatabaseSource
 
     public synchronized UrbanState getUrbanState(String messageId)
     {
-        return read("""
+        return readRequired("""
                 SELECT owner_id, urban_page, urban_term, urban_data FROM tracked_interactions
                 WHERE message_id = ? AND expires_at > ? AND owner_id IS NOT NULL AND urban_data IS NOT NULL
                 """, row -> row.next() ? new UrbanState(row.getString("owner_id"), row.getInt("urban_page"),
@@ -225,7 +228,19 @@ public class DatabaseSource
 
     private <T> T read(String query, RowReader<T> reader, Object... args)
     {
-        if (connection == null) return null;
+        try
+        {
+            return readRequired(query, reader, args);
+        } catch (StorageException e)
+        {
+            LOGGER.error("Database exception", e);
+            return null;
+        }
+    }
+
+    private <T> T readRequired(String query, RowReader<T> reader, Object... args)
+    {
+        if (connection == null) throw new StorageException("Interaction store is closed", null);
         try (PreparedStatement statement = connection.prepareStatement(query))
         {
             bind(statement, args);
@@ -235,8 +250,7 @@ public class DatabaseSource
             }
         } catch (SQLException e)
         {
-            LOGGER.error("Database exception", e);
-            return null;
+            throw new StorageException("Could not read interaction state", e);
         }
     }
 
@@ -270,6 +284,16 @@ public class DatabaseSource
     {
         public boolean isExpired(Instant at) { return !expiresAt.isAfter(at); }
         public boolean isCleanupDue(Instant at) { return !cleanupAt.isAfter(at); }
+    }
+
+    public enum InteractionAccess { ALLOWED, NOT_OWNER, EXPIRED }
+
+    public static final class StorageException extends RuntimeException
+    {
+        private StorageException(String message, SQLException cause)
+        {
+            super(message, cause);
+        }
     }
 
     public record UrbanState(String ownerId, int page, String term, List<UrbanDefinition> entries) { }

@@ -7,8 +7,9 @@ import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
+import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
-import net.dv8tion.jda.api.requests.restaction.interactions.ReplyCallbackAction;
+import net.dv8tion.jda.api.requests.restaction.WebhookMessageCreateAction;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import wtf.beatrice.hidekobot.commands.base.OpenTriviaClient.Response;
@@ -23,10 +24,12 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static wtf.beatrice.hidekobot.datasources.DatabaseSource.InteractionAccess.ALLOWED;
 
 class TriviaWiringTest
 {
     @Test
+    @SuppressWarnings("unchecked")
     void eachTriviaInstanceOwnsItsSessionsAndUsesItsInjectedSchedulerAndExpiry()
     {
         var database = mock(DatabaseSource.class);
@@ -38,7 +41,8 @@ class TriviaWiringTest
                 id -> fail("An independent instance should not expire this message"), Color.BLUE);
         var menu = mock(StringSelectInteractionEvent.class);
         var user = mock(User.class);
-        var reply = mock(ReplyCallbackAction.class);
+        var hook = mock(InteractionHook.class);
+        var reply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
         var channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
         when(menu.getUser()).thenReturn(user);
         when(user.getId()).thenReturn("42");
@@ -46,13 +50,14 @@ class TriviaWiringTest
         when(menu.getChannel()).thenReturn((MessageChannelUnion) channel);
         when(channel.getId()).thenReturn("200");
         when(menu.getSelectedOptions()).thenReturn(List.of(SelectOption.of("History", "23")));
-        when(database.isUserTrackedFor("42", "100")).thenReturn(true);
-        when(menu.reply("Starting new Trivia session!")).thenReturn(reply);
+        when(database.checkInteractionAccess("42", "100")).thenReturn(ALLOWED);
+        when(hook.sendMessage("Starting new Trivia session!")).thenReturn(reply);
+        when(reply.complete()).thenReturn(mock(Message.class));
         var post = mock(MessageCreateAction.class, RETURNS_SELF);
         when(post.submit()).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("test Discord error")));
         when(channel.sendMessageEmbeds(any(MessageEmbed.class))).thenReturn(post);
 
-        first.handleMenuSelection(menu);
+        first.handleMenuSelection(menu, hook);
 
         assertTrue(first.isRunning("200"));
         assertFalse(other.isRunning("200"));
