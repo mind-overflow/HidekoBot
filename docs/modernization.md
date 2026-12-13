@@ -5,10 +5,11 @@ Baseline: `91c610b` (`0.6.3-SNAPSHOT`). The assessment below records the startin
 ## Implemented since the baseline
 
 - SQLite-backed buttons and the Trivia menu defer the interaction before admitting work to a bounded executor. Storage errors, expired controls, and ownership failures no longer share the same response. The per-message lease still covers Discord edits and state updates.
-- Trivia skips questions that exceed the embed field limit. It continues with valid questions or releases the channel reservation and explains the issue if none fit.
+- Trivia skips questions that exceed the embed field limit. It continues with valid questions or releases the channel reservation and explains the issue if none fit. Answer buttons now carry opaque choice IDs, and the active round validates the message and choice before awarding points. Old buttons report the round as inactive after restart.
 - Updated SQLite JDBC, SnakeYAML, jsoup, JSON-java, SLF4J, JUnit, and the Maven resources, compiler, Surefire, and assembly plugins. The build remains on Java 21 and JDA 6.7.0. Sonar, OWASP, and the Tink-related overrides remain unchanged pending CI and transitive review.
-- One immutable command catalog supplies listeners, prefix help and alias lookups, `/botinfo`, autocomplete, and slash sync. `Cache` no longer owns listener registries. The versioned command snapshot is unchanged. Set `prefix-commands-enabled: false` to omit both prefix commands and the privileged content intent; existing installations remain enabled by default.
-- The updated offline suite and packaged JAR have been verified with JDK 21 on Linux x86-64. The JAR includes the SQLite ARM64 native library, but execution on ARM64 and live Discord staging still need verification.
+- One immutable command catalog supplies listeners, slash and prefix help, alias lookups, `/botinfo`, autocomplete, and slash sync. `/help` lists the registered slash commands and their descriptions. `Cache` no longer owns listener registries. The versioned command snapshot is unchanged. Set `prefix-commands-enabled: false` to omit both prefix commands and the privileged content intent; existing installations remain enabled by default.
+- Urban pagination restores the saved page if SQLite rejects an update after Discord accepted it. If that restore fails, a click on the out-of-sync controls reloads the saved page without applying the requested navigation. Older controls still work, and the database schema is unchanged.
+- The updated offline suite and packaged JAR have been verified with JDK 21 on Linux x86-64. The JAR includes the SQLite ARM64 native library; local verification did not execute on ARM64 or connect to live Discord.
 
 ## What the bot does at the baseline
 
@@ -21,7 +22,7 @@ Baseline: `91c610b` (`0.6.3-SNAPSHOT`). The assessment below records the startin
 | Interactive lookups and games | `urban` scrapes Urban Dictionary and paginates results with buttons. `trivia` loads categories and questions from Open Trivia DB; the command author starts one session per text channel, then players answer timed rounds and get a scoreboard. |
 | Operations | Updates Discord presence, optionally pings a heartbeat URL, and expires interactive controls. `verbose` enables diagnostic message-ID logging, not message content; `refresh` forces a global slash-command sync. |
 
-## How it works today
+## Architecture at the baseline
 
 - **Startup:** [`HidekoBot`](../src/main/java/wtf/beatrice/hidekobot/HidekoBot.java) creates `config.yml` and exits on first run. On later runs it checks config, initializes SQLite, starts JDA and waits for readiness, wires listeners and commands, then starts the scheduled work. It compares local slash definitions with Discord at startup and replaces the global list if it differs. Shutdown stops the executors, JDA, and SQLite.
 - **Dispatch:** [`listeners`](../src/main/java/wtf/beatrice/hidekobot/listeners) route slash, prefix, autocomplete, and component events. `commands/slash` and `commands/message` adapt each interface; `commands/base` contains shared behavior but also embeds, JDA objects, and several external clients. `objects/commands` defines command interfaces; `objects/fun` contains game and definition models. A virtual-thread executor caps admitted command work without queueing unacknowledged commands. The button path does not currently use that executor.
@@ -29,7 +30,7 @@ Baseline: `91c610b` (`0.6.3-SNAPSHOT`). The assessment below records the startin
 - **Background work:** A single scheduler handles presence, interaction cleanup and trivia timers, among other short tasks; periodic HTTP integrations use a separate pool. Cleanup submits Discord REST actions asynchronously. Trivia combines timers and async Discord sends; its provider calls are separate from the round timer.
 - **Delivery:** `pom.xml` targets Java 21 and uses JDA 6.7.0. Maven builds a standalone JAR with dependencies. Drone builds on Linux ARM64 with Java 21, runs dependency and code analysis, and deploys to Nexus on promotion.
 
-## Findings and priorities
+## Findings and priorities at the baseline
 
 | Priority | Finding | Proposed change |
 | --- | --- | --- |
@@ -64,7 +65,7 @@ Availability does not imply compatibility or security impact. Review release not
 
 Recommended product default: keep the current features and both interfaces, then make prefix support optional for installations that only want slash commands. Removing prefixes, Urban Dictionary, or optional integrations should be a separate decision, not an incidental effect of the upgrade.
 
-## Verification performed
+## Verification at the baseline
 
 - `./mvnw -o clean verify` passed: 108 tests, no failures or skips, and the standalone JAR built. The local runtime was JDK 25; compilation targeted Java 21. JDK 21 execution, ARM64 packaging, and live Discord and provider checks were not run.
 - The packaged JAR created a config and exited successfully in a temporary directory. A second run with the untouched template exited with code 1 without creating a database or contacting Discord.
