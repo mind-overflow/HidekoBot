@@ -27,8 +27,8 @@ public class BotInfo
         embedBuilder.setThumbnail(avatarUrl);
 
         long ownerId = Cache.getBotOwnerId();
-        String help = catalog.prefixCommands().isEmpty() ? "Type `/` to find available slash commands."
-                : "Type `" + Cache.getBotPrefix() + " help` for help, or `/` to find available slash commands.";
+        String help = catalog.prefixCommands().isEmpty() ? "Type `/help` for a list of slash commands."
+                : "Type `" + Cache.getBotPrefix() + " help` for prefix commands or `/help` for slash commands.";
         embedBuilder.addField("Getting started",
                 (ownerId == 0 ? "" : "This instance is run by <@" + Long.toUnsignedString(ownerId) + ">.\n") + help,
                 false);

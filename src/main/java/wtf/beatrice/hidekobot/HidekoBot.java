@@ -96,7 +96,7 @@ public class HidekoBot
         Cache.setVerbose(Arrays.asList(args).contains("verbose"));
         var discord = registerListeners(jda, database, prefixCommandsEnabled);
         CommandUtil.updateSlashCommands(jda, discord.catalog(), Arrays.asList(args).contains("refresh"));
-        String helpHint = prefixCommandsEnabled ? Cache.getBotPrefix() + " help" : "/botinfo";
+        String helpHint = prefixCommandsEnabled ? Cache.getBotPrefix() + " help" : "/help";
         startTasks(discord.expiry(), new StatusUpdateTask(jda, helpHint));
 
         jda.getPresence().setStatus(OnlineStatus.ONLINE);

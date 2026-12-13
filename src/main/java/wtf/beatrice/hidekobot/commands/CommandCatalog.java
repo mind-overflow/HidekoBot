@@ -31,7 +31,7 @@ public final class CommandCatalog
             var avatar = new AvatarCommand();
             var banner = new BannerCommand();
             return new Definitions(List.of(avatar, new BanCommand(), banner, new BotInfoCommand(catalog), new ClearCommand(),
-                    new CoinFlipCommand(), new DiceRollCommand(), new DieCommand(), new HelpCommand(), new InviteCommand(),
+                    new CoinFlipCommand(), new DiceRollCommand(), new DieCommand(), new HelpCommand(catalog), new InviteCommand(),
                     new KickCommand(), new LoveCalculatorCommand(), new MagicBallCommand(), new PingCommand(),
                     new SayCommand(), new TimeoutCommand(), new TriviaCommand(trivia), new UrbanDictionaryCommand()),
                     prefixCommandsEnabled ? List.of(new HelloCommand(), new AliasCommand(catalog),
