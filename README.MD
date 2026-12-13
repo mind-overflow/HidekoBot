@@ -23,19 +23,21 @@ Additionally available parameters are:
   - **verbose**: log server message IDs and additional diagnostic information. It does not log DM events, message bodies, or attachment URLs.
   - **refresh**: force a global slash-command sync. Normally all command definitions are compared with Discord at startup.
 
-*Java 21 or later is required. Hideko uses JDA 6.7.0; this update does not require migrating `config.yml` or `db.sqlite`.*
+*Java 21 or later is required. Hideko uses JDA 6.7.0 and automatically upgrades older SQLite schemas at startup; no manual migration is required.*
   
 ## Initial setup  
   
 The first run creates `config.yml` in the current directory and exits successfully. Set `bot-token` and run the bot again. Set `bot-owner-id` only if you want to enable owner-only `/die`; `heartbeat-link` and `random-org-api-key` are optional. Missing keys take defaults without rewriting an existing file. Invalid configuration or an unusable SQLite database causes a nonzero exit. Never commit your token or live config.
 
-When ready, the bot prints an invite link that requests only the permissions it uses, not Administrator. If an existing installation was granted Administrator, remove it manually from the bot's role. Slash commands and the `hideko`/`hde` prefixes are supported; enable the privileged **Message Content Intent** in the Discord Developer Portal for the prefixes. Moderation commands and `say` are server-only. `clear` deletes up to 1,000 recent messages before the command and skips messages that are too old for Discord's bulk deletion (14 days).
+When ready, the bot prints an invite link that requests only the permissions it uses, not Administrator. If an existing installation was granted Administrator, remove it manually from the bot's role. Slash commands and the `hideko`/`hde` prefixes are supported. The bot currently requests the privileged **Message Content Intent** at startup for prefix commands; enable it in the Discord Developer Portal even if you only plan to use slash commands. Moderation commands and `say` are server-only. `clear` deletes up to 1,000 recent messages before the command and skips messages that are too old for Discord's bulk deletion (14 days).
 
 SQLite (`db.sqlite`) is initialized before connecting to Discord. Back up this file before changing deployments.
 
 # Development
 
 With JDK 21, run `./mvnw clean verify` (`mvnw.cmd clean verify` on Windows). This runs the offline regression tests and creates the executable `target/HidekoBot-*-jar-with-dependencies.jar`. The wrapper downloads the pinned Maven distribution on the first run; no Discord token is needed for tests.
+
+See [AGENTS.md](AGENTS.md) for contributor conventions and [the modernization assessment](docs/modernization.md) for the architecture and upgrade plan.
 
 ## Versioning
 This project uses the `x.y.z-releaseType` schema for releases.  
