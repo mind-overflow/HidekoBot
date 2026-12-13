@@ -125,13 +125,13 @@ public final class Trivia
         return new MessageResponse(null, embedBuilder.build(), ActionRow.of(menuBuilder.build()));
     }
 
-    public void handleAnswer(ButtonInteractionEvent event, AnswerType answerType)
+    public void handleAnswer(ButtonInteractionEvent event)
     {
         var user = event.getUser();
         String channelId = event.getChannelId();
         TriviaSession session = channelId == null ? null : sessions.get(channelId);
         TriviaSession.Answer answer = session == null ? TriviaSession.Answer.INACTIVE
-                : session.answer(event.getMessageId(), user, answerType == AnswerType.CORRECT);
+                : session.answer(event.getMessageId(), user.getIdLong(), event.getComponentId());
         switch (answer)
         {
             case CORRECT -> event.reply(user.getAsMention() + " got it right! 🥳 (**+3**)").queue();
@@ -221,11 +221,6 @@ public final class Trivia
             endSession(channelId, session);
             throw e;
         }
-    }
-
-    public enum AnswerType
-    {
-        CORRECT, WRONG
     }
 
 }

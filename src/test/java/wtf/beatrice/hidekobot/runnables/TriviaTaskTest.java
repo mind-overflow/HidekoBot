@@ -1,19 +1,22 @@
 package wtf.beatrice.hidekobot.runnables;
 
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.MessageEmbed;
-import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.requests.ErrorResponse;
 import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
+import wtf.beatrice.hidekobot.objects.fun.TriviaRound;
 import wtf.beatrice.hidekobot.objects.fun.TriviaSession;
 
 import java.awt.Color;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -78,18 +81,20 @@ class TriviaTaskTest
         var finish = mock(Runnable.class);
         Consumer<String> expire = mock(Consumer.class);
         var task = task(channel, session, timer, message -> { }, expire, finish);
-        var player = mock(User.class);
+        long player = 42L;
 
         task.run();
-        assertEquals(TriviaSession.Answer.CORRECT, session.answer("first", player, true));
+        String firstChoice = sentChoice(firstAction, "Right");
+        assertEquals(TriviaSession.Answer.CORRECT, session.answer("first", player, firstChoice));
         task.run();
         verify(expire).accept("first");
-        assertEquals(TriviaSession.Answer.INACTIVE, session.answer("first", player, true));
+        assertEquals(TriviaSession.Answer.INACTIVE, session.answer("first", player, firstChoice));
         var deleted = mock(ErrorResponseException.class);
         when(deleted.getErrorResponse()).thenReturn(ErrorResponse.UNKNOWN_MESSAGE);
         reveal.completeExceptionally(deleted);
 
-        assertEquals(TriviaSession.Answer.WRONG, session.answer("second", player, false));
+        assertEquals(TriviaSession.Answer.INACTIVE, session.answer("second", player, firstChoice));
+        assertEquals(TriviaSession.Answer.WRONG, session.answer("second", player, sentChoice(secondAction, "A")));
         verify(timer, times(2)).schedule(task, 15, TimeUnit.SECONDS);
         verifyNoInteractions(finish);
     }
@@ -118,6 +123,21 @@ class TriviaTaskTest
         var message = mock(Message.class);
         when(message.getId()).thenReturn(id);
         return message;
+    }
+
+    private static String sentChoice(MessageCreateAction action, String label)
+    {
+        var row = ArgumentCaptor.forClass(ActionRow.class);
+        verify(action).setComponents(row.capture());
+        var buttons = row.getValue().getButtons();
+        assertEquals(4, buttons.stream().map(button -> button.getCustomId()).distinct().count());
+        for (var button : buttons)
+        {
+            String id = button.getCustomId();
+            assertTrue(id.startsWith(TriviaRound.CHOICE_PREFIX));
+            assertDoesNotThrow(() -> UUID.fromString(id.substring(TriviaRound.CHOICE_PREFIX.length())));
+        }
+        return buttons.stream().filter(button -> button.getLabel().equals(label)).findFirst().orElseThrow().getCustomId();
     }
 
     private static MessageCreateAction post(CompletableFuture<Message> future)

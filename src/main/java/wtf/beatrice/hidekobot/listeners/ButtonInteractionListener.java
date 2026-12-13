@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
+import wtf.beatrice.hidekobot.objects.fun.TriviaRound;
 import wtf.beatrice.hidekobot.util.CommandErrors;
 import wtf.beatrice.hidekobot.util.CommandExecutor;
 
@@ -41,10 +42,12 @@ public class ButtonInteractionListener extends ListenerAdapter
             case "generic_dismiss" -> deferred.dispatch(id, event, hook -> tracked.delete(event, hook));
             case "urban_nextpage" -> deferred.dispatch(id, event, hook -> tracked.changePage(event, hook, 1));
             case "urban_previouspage" -> deferred.dispatch(id, event, hook -> tracked.changePage(event, hook, -1));
-            case "trivia_correct" -> trivia.handleAnswer(event, Trivia.AnswerType.CORRECT);
-            case "trivia_wrong_1", "trivia_wrong_2", "trivia_wrong_3" ->
-                    trivia.handleAnswer(event, Trivia.AnswerType.WRONG);
-            default -> LOGGER.warn("Received unhandled {}", event.getClass().getSimpleName());
+            // old questions have no active round after a restart
+            case "trivia_correct", "trivia_wrong_1", "trivia_wrong_2", "trivia_wrong_3" -> trivia.handleAnswer(event);
+            default -> {
+                if (id.startsWith(TriviaRound.CHOICE_PREFIX)) trivia.handleAnswer(event);
+                else LOGGER.warn("Received unhandled {}", event.getClass().getSimpleName());
+            }
         }
     }
 

@@ -1,8 +1,5 @@
 package wtf.beatrice.hidekobot.objects.fun;
 
-import net.dv8tion.jda.api.entities.User;
-
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -12,34 +9,37 @@ import java.util.Set;
 public final class TriviaSession
 {
     private final Set<Long> responders = new HashSet<>();
-    private final Map<Long, TriviaScore> scores = new HashMap<>();
-    private String activeMessageId;
+    private final Map<Long, Integer> scores = new HashMap<>();
+    private ActiveRound active;
 
-    public synchronized void openRound(String messageId)
+    public synchronized void openRound(String messageId, TriviaRound round)
     {
         responders.clear();
-        activeMessageId = messageId;
+        active = new ActiveRound(messageId, round);
     }
 
     public synchronized void closeRound()
     {
-        activeMessageId = null;
+        active = null;
         responders.clear();
     }
 
-    public synchronized Answer answer(String messageId, User user, boolean correct)
+    public synchronized Answer answer(String messageId, long userId, String choiceId)
     {
-        if (activeMessageId == null || !activeMessageId.equals(messageId)) return Answer.INACTIVE;
-        long userId = user.getIdLong();
+        if (active == null || !active.messageId().equals(messageId) || !active.round().contains(choiceId))
+            return Answer.INACTIVE;
         if (!responders.add(userId)) return Answer.ALREADY_ANSWERED;
-        scores.computeIfAbsent(userId, ignored -> new TriviaScore(user)).changeScore(correct ? 3 : -1);
+        boolean correct = active.round().isCorrect(choiceId);
+        scores.merge(userId, correct ? 3 : -1, Integer::sum);
         return correct ? Answer.CORRECT : Answer.WRONG;
     }
 
     public synchronized List<TriviaScore> scoreboard()
     {
-        return new ArrayList<>(scores.values());
+        return scores.entrySet().stream().map(entry -> new TriviaScore(entry.getKey(), entry.getValue())).toList();
     }
+
+    private record ActiveRound(String messageId, TriviaRound round) { }
 
     public enum Answer { INACTIVE, ALREADY_ANSWERED, CORRECT, WRONG }
 }

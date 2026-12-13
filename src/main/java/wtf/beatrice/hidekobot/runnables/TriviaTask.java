@@ -4,15 +4,16 @@ import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.UserSnowflake;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.requests.ErrorResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wtf.beatrice.hidekobot.objects.comparators.TriviaScoreComparator;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
+import wtf.beatrice.hidekobot.objects.fun.TriviaRound;
 import wtf.beatrice.hidekobot.objects.fun.TriviaScore;
 import wtf.beatrice.hidekobot.objects.fun.TriviaSession;
 
@@ -29,6 +30,7 @@ public class TriviaTask implements Runnable
     private static final Logger LOGGER = LoggerFactory.getLogger(TriviaTask.class);
     private static final long ROUND_SECONDS = 15;
     private static final long REST_TIMEOUT_SECONDS = 10;
+    private static final List<String> CHOICE_EMOJIS = List.of("🔴", "🔵", "🟢", "🟡");
     private final MessageChannel channel;
     private final List<TriviaQuestion> questions;
     private final TriviaCategory category;
@@ -131,14 +133,14 @@ public class TriviaTask implements Runnable
             StringBuilder othersBuilder = new StringBuilder();
 
             List<TriviaScore> triviaScores = session.scoreboard().stream()
-                    .sorted(new TriviaScoreComparator().thenComparingLong(score -> score.getUser().getIdLong()))
+                    .sorted(Comparator.comparingInt(TriviaScore::score).reversed().thenComparingLong(TriviaScore::userId))
                     .limit(10).toList();
             int pos = 0;
             Integer previousScore = null;
             for (TriviaScore triviaScore : triviaScores)
             {
-                String user = triviaScore.getUser().getAsMention();
-                int score = triviaScore.getScore();
+                String user = UserSnowflake.fromId(triviaScore.userId()).getAsMention();
+                int score = triviaScore.score();
                 if (previousScore == null) topScore = score;
                 if (previousScore == null || score != previousScore) pos++;
                 previousScore = score;
@@ -184,35 +186,15 @@ public class TriviaTask implements Runnable
                     .timeout(REST_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit().thenRun(finish);
         }
 
-        TriviaQuestion currentTriviaQuestion = questions.get(iteration);
-
-        List<Button> answerButtons = new ArrayList<>();
-
-        Button correctAnswerButton = Button.primary("trivia_correct", buttonLabel(currentTriviaQuestion.correctAnswer()));
-        answerButtons.add(correctAnswerButton);
-
-        int i = 0; // we need to add a number because buttons can't have the same id
-        for (String wrongAnswer : currentTriviaQuestion.wrongAnswers())
+        var question = questions.get(iteration);
+        var round = new TriviaRound(question);
+        var answerButtons = new ArrayList<Button>();
+        for (var choice : round.choices())
         {
-            i++;
-            Button wrongAnswerButton = Button.primary("trivia_wrong_" + i, buttonLabel(wrongAnswer));
-            answerButtons.add(wrongAnswerButton);
-        }
-
-        Collections.shuffle(answerButtons);
-
-        List<String> buttonEmojis = Arrays.asList("\uD83D\uDD34", "\uD83D\uDD35",
-                "\uD83D\uDFE2", "\uD83D\uDFE1", "\uD83D\uDFE4", "\uD83D\uDFE3", "\uD83D\uDFE0");
-
-        // add emojis to buttons
-        for (int emojiPos = 0; emojiPos < buttonEmojis.size(); emojiPos++)
-        {
-            if (emojiPos == answerButtons.size()) break;
-
-            String emoji = buttonEmojis.get(emojiPos);
-            Button button = answerButtons.get(emojiPos);
-
-            answerButtons.set(emojiPos, button.withEmoji(Emoji.fromUnicode(emoji)));
+            var button = Button.primary(choice.id(), buttonLabel(choice.text()));
+            int position = answerButtons.size();
+            if (position < CHOICE_EMOJIS.size()) button = button.withEmoji(Emoji.fromUnicode(CHOICE_EMOJIS.get(position)));
+            answerButtons.add(button);
         }
 
         EmbedBuilder embedBuilder = new EmbedBuilder();
@@ -221,13 +203,13 @@ public class TriviaTask implements Runnable
         embedBuilder.setTitle("\uD83C\uDFB2 Trivia - " + category.categoryName() +
                 " (" + (iteration + 1) + "/" + questions.size() + ")");
 
-        embedBuilder.addField("❓ Question", currentTriviaQuestion.question(), false);
+        embedBuilder.addField("❓ Question", question.question(), false);
 
         return channel.sendMessageEmbeds(embedBuilder.build()).setComponents(ActionRow.of(answerButtons))
                 .timeout(REST_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit().thenAccept(message -> {
                     previousMessage = message;
                     trackQuestion.accept(message);
-                    session.openRound(message.getId());
+                    session.openRound(message.getId(), round);
                     iteration++;
                     scheduleNext(ROUND_SECONDS);
                 });

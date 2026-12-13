@@ -3,7 +3,10 @@ package wtf.beatrice.hidekobot.listeners;
 import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.requests.restaction.WebhookMessageCreateAction;
 import net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackAction;
+import net.dv8tion.jda.api.requests.restaction.interactions.ReplyCallbackAction;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import wtf.beatrice.hidekobot.commands.base.OpenTriviaClient;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
@@ -113,6 +116,31 @@ class ButtonInteractionListenerTest
         {
             executor.stop();
             assertTrue(executor.awaitStop(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"trivia_correct", "trivia_wrong_2", "trivia_choice:fe2eb0d4-c325-4ed8-b12f-ea1734a02fe2"})
+    void expiredTriviaButtonsStillReceiveAnEphemeralAcknowledgement(String componentId)
+    {
+        var executor = new CommandExecutor(1);
+        var database = mock(DatabaseSource.class);
+        try
+        {
+            var event = TrackedButtonsTest.event("4");
+            when(event.getComponentId()).thenReturn(componentId);
+            when(event.getChannelId()).thenReturn("200");
+            var reply = mock(ReplyCallbackAction.class, RETURNS_SELF);
+            when(event.reply(contains("no longer active"))).thenReturn(reply);
+
+            listener(executor, database).onButtonInteraction(event);
+
+            verify(reply).setEphemeral(true);
+            verify(reply).queue();
+            verifyNoInteractions(database);
+        } finally
+        {
+            executor.stop();
         }
     }
 
