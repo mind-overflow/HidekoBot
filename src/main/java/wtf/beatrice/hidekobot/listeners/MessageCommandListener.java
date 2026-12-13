@@ -5,51 +5,23 @@ import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.Cache;
+import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.commands.base.ModerationPolicy;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
-import wtf.beatrice.hidekobot.objects.comparators.MessageCommandAliasesComparator;
 import wtf.beatrice.hidekobot.util.CommandErrors;
 import wtf.beatrice.hidekobot.util.CommandExecutor;
 
-import java.util.HashMap;
-import java.util.LinkedList;
-import java.util.Locale;
-import java.util.Map;
-import java.util.TreeMap;
 import java.util.function.Consumer;
 
 public class MessageCommandListener extends ListenerAdapter
 {
-    private final TreeMap<LinkedList<String>, MessageCommand> registeredCommands =
-            new TreeMap<>(new MessageCommandAliasesComparator());
-    private final Map<String, MessageCommand> aliases = new HashMap<>();
+    private final CommandCatalog catalog;
     private final CommandExecutor executor;
 
-    public MessageCommandListener(CommandExecutor executor)
+    public MessageCommandListener(CommandCatalog catalog, CommandExecutor executor)
     {
+        this.catalog = catalog;
         this.executor = executor;
-    }
-
-    public void registerCommand(MessageCommand command)
-    {
-        LinkedList<String> labels = command.getCommandLabels();
-        for (String label : labels)
-        {
-            String normalized = label.toLowerCase(Locale.ROOT);
-            if (aliases.putIfAbsent(normalized, command) != null)
-                throw new IllegalArgumentException("Duplicate command alias: " + label);
-        }
-        registeredCommands.put(labels, command);
-    }
-
-    public MessageCommand getRegisteredCommand(String label)
-    {
-        return aliases.get(label.toLowerCase(Locale.ROOT));
-    }
-
-    public LinkedList<MessageCommand> getRegisteredCommands()
-    {
-        return new LinkedList<>(registeredCommands.values());
     }
 
     @Override
@@ -67,7 +39,7 @@ public class MessageCommandListener extends ListenerAdapter
             return;
         }
 
-        MessageCommand command = getRegisteredCommand(label);
+        MessageCommand command = catalog.prefixCommand(label);
         if (command == null) return;
         var onFailure = CommandErrors.forMessage(label, event.getMessage());
         CommandErrors.run(() -> dispatch(event, invocation, command, label, onFailure), onFailure);

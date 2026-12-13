@@ -7,11 +7,9 @@ import net.dv8tion.jda.api.exceptions.InvalidTokenException;
 import net.dv8tion.jda.api.requests.GatewayIntent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.commands.base.OpenTriviaClient;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
-import wtf.beatrice.hidekobot.commands.completer.ProfileImageCommandCompleter;
-import wtf.beatrice.hidekobot.commands.message.HelloCommand;
-import wtf.beatrice.hidekobot.commands.slash.*;
 import wtf.beatrice.hidekobot.datasources.ConfigurationSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.datasources.PropertiesSource;
@@ -94,9 +92,9 @@ public class HidekoBot
         String botUserId = jda.getSelfUser().getId();
         Cache.setBotApplicationId(botUserId);
         Cache.setVerbose(Arrays.asList(args).contains("verbose"));
-        var expiry = registerListeners(jda, database);
-        CommandUtil.updateSlashCommands(Arrays.asList(args).contains("refresh"));
-        startTasks(expiry);
+        var discord = registerListeners(jda, database);
+        CommandUtil.updateSlashCommands(jda, discord.catalog(), Arrays.asList(args).contains("refresh"));
+        startTasks(discord.expiry());
 
         jda.getPresence().setStatus(OnlineStatus.ONLINE);
         LOGGER.info("\n\n{}\nv{} - bot is ready!\n", FormatUtil.getLogo(), Cache.getBotVersion());
@@ -138,67 +136,19 @@ public class HidekoBot
         }
     }
 
-    static ExpiredMessageTask registerListeners(JDA api, DatabaseSource messages)
+    static DiscordRuntime registerListeners(JDA api, DatabaseSource messages)
     {
         var expiry = new ExpiredMessageTask(messages, api);
-        Trivia trivia = new Trivia(new OpenTriviaClient(), Cache.getTaskScheduler(), messages,
+        var trivia = new Trivia(new OpenTriviaClient(), Cache.getTaskScheduler(), messages,
                 expiry::expireNow, Cache.getBotColor());
-        SlashCommandListener slashCommandListener = new SlashCommandListener(COMMANDS);
-        SlashCommandCompletionListener slashCommandCompletionListener = new SlashCommandCompletionListener();
-        AvatarCommand avatarCommand = new AvatarCommand();
-        ProfileImageCommandCompleter avatarCommandCompleter = new ProfileImageCommandCompleter(avatarCommand);
-        slashCommandListener.registerCommand(avatarCommand);
-        slashCommandCompletionListener.registerCommandCompleter(avatarCommandCompleter);
-        slashCommandListener.registerCommand(new BanCommand());
-        BannerCommand bannerCommand = new BannerCommand();
-        ProfileImageCommandCompleter bannerCommandCompleter = new ProfileImageCommandCompleter(bannerCommand);
-        slashCommandListener.registerCommand(bannerCommand);
-        slashCommandCompletionListener.registerCommandCompleter(bannerCommandCompleter);
-        slashCommandListener.registerCommand(new BotInfoCommand());
-        slashCommandListener.registerCommand(new ClearCommand());
-        slashCommandListener.registerCommand(new CoinFlipCommand());
-        slashCommandListener.registerCommand(new DiceRollCommand());
-        slashCommandListener.registerCommand(new DieCommand());
-        slashCommandListener.registerCommand(new HelpCommand());
-        slashCommandListener.registerCommand(new InviteCommand());
-        slashCommandListener.registerCommand(new KickCommand());
-        slashCommandListener.registerCommand(new LoveCalculatorCommand());
-        slashCommandListener.registerCommand(new MagicBallCommand());
-        slashCommandListener.registerCommand(new PingCommand());
-        slashCommandListener.registerCommand(new SayCommand());
-        slashCommandListener.registerCommand(new TimeoutCommand());
-        slashCommandListener.registerCommand(new TriviaCommand(trivia));
-        slashCommandListener.registerCommand(new UrbanDictionaryCommand());
-
-        // register message commands
-        MessageCommandListener messageCommandListener = new MessageCommandListener(COMMANDS);
-        messageCommandListener.registerCommand(new HelloCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.AliasCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.AvatarCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.BanCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.BannerCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.BotInfoCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.CoinFlipCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.ClearCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.DiceRollCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.HelpCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.InviteCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.KickCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.LoveCalculatorCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.MagicBallCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.SayCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.TimeoutCommand());
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.TriviaCommand(trivia));
-        messageCommandListener.registerCommand(new wtf.beatrice.hidekobot.commands.message.UrbanDictionaryCommand());
-
-        // register listeners
-        Cache.setSlashCommandListener(slashCommandListener);
-        Cache.setSlashCommandCompletionListener(slashCommandCompletionListener);
-        Cache.setMessageCommandListener(messageCommandListener);
-        api.addEventListener(messageCommandListener, slashCommandListener, slashCommandCompletionListener,
-                new ButtonInteractionListener(COMMANDS, trivia, messages), new SelectMenuInteractionListener(COMMANDS, trivia));
-        return expiry;
+        var catalog = CommandCatalog.forBot(trivia);
+        api.addEventListener(new MessageCommandListener(catalog, COMMANDS), new SlashCommandListener(catalog, COMMANDS),
+                new SlashCommandCompletionListener(catalog), new ButtonInteractionListener(COMMANDS, trivia, messages),
+                new SelectMenuInteractionListener(COMMANDS, trivia));
+        return new DiscordRuntime(catalog, expiry);
     }
+
+    record DiscordRuntime(CommandCatalog catalog, ExpiredMessageTask expiry) { }
 
     private static void startTasks(ExpiredMessageTask expiry)
     {

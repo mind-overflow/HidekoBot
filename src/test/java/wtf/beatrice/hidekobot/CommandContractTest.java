@@ -5,6 +5,7 @@ import net.dv8tion.jda.api.Permission;
 import org.json.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 
 import java.io.IOException;
@@ -22,11 +23,12 @@ class CommandContractTest
 {
     private static final String FIXTURE = "contracts/commands.json";
     private static final String UPDATE_PROPERTY = "hideko.updateCommandContracts";
+    private CommandCatalog catalog;
 
     @BeforeEach
     void registerCommands()
     {
-        HidekoBot.registerListeners(mock(JDA.class), mock(DatabaseSource.class));
+        catalog = HidekoBot.registerListeners(mock(JDA.class), mock(DatabaseSource.class)).catalog();
     }
 
     @Test
@@ -50,30 +52,29 @@ class CommandContractTest
         }
     }
 
-    private static JSONObject snapshot()
+    private JSONObject snapshot()
     {
         var slash = new JSONObject();
-        for (var command : Cache.getSlashCommandListener().getRegisteredCommands())
+        for (var command : catalog.slashCommands())
         {
             var schema = command.getSlashCommandData();
             slash.put(schema.getName(), new JSONObject(schema.toData().toString()));
         }
         var prefix = new JSONObject();
-        var listener = Cache.getMessageCommandListener();
-        for (var command : listener.getRegisteredCommands())
+        for (var command : catalog.prefixCommands())
         {
             var labels = command.getCommandLabels();
             for (String alias : labels)
             {
-                assertSame(command, listener.getRegisteredCommand(alias), alias);
-                assertSame(command, listener.getRegisteredCommand(alias.toUpperCase(Locale.ROOT)), alias);
+                assertSame(command, catalog.prefixCommand(alias), alias);
+                assertSame(command, catalog.prefixCommand(alias.toUpperCase(Locale.ROOT)), alias);
             }
             var permissions = Optional.ofNullable(command.getPermissions()).orElseGet(List::of);
             prefix.put(labels.getFirst(), new JSONObject().put("labels", labels).put("category", command.getCategory().name())
                     .put("description", command.getDescription()).put("usage", Optional.ofNullable(command.getUsage()).orElse(""))
                     .put("rawArguments", command.passRawArgs()).put("permissions", permissions.stream().map(Permission::name).sorted().toList()));
         }
-        var completers = Cache.getSlashCommandCompletionListener().getRegisteredCompleters().stream()
+        var completers = catalog.completers().stream()
                 .map(completer -> completer.getCommand().getCommandName()).sorted().toList();
         return new JSONObject().put("slash", slash).put("prefix", prefix).put("autocomplete", completers);
     }

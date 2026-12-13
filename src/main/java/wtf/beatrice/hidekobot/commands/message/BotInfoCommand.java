@@ -5,7 +5,7 @@ import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import wtf.beatrice.hidekobot.Cache;
+import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.commands.base.BotInfo;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
@@ -16,6 +16,12 @@ import java.util.List;
 
 public class BotInfoCommand implements MessageCommand
 {
+    private final CommandCatalog catalog;
+
+    public BotInfoCommand(CommandCatalog catalog)
+    {
+        this.catalog = catalog;
+    }
 
     @Override
     public LinkedList<String> getCommandLabels()
@@ -60,17 +66,8 @@ public class BotInfoCommand implements MessageCommand
     @Override
     public void runCommand(MessageReceivedEvent event, String label, String[] args)
     {
-
-        // get a list of message commands
-        LinkedList<MessageCommand> messageCommands = Cache.getMessageCommandListener().getRegisteredCommands();
-        LinkedList<String> commandNames = new LinkedList<>();
-        for (MessageCommand command : messageCommands)
-        {
-            commandNames.add(command.getCommandLabels().get(0));
-        }
-
-        // send the list
-        MessageEmbed embed = BotInfo.generateEmbed(commandNames);
+        var commandNames = catalog.prefixCommands().stream().map(command -> command.getCommandLabels().getFirst()).toList();
+        MessageEmbed embed = BotInfo.generateEmbed(catalog, commandNames, event.getJDA().getSelfUser().getEffectiveAvatarUrl());
         event.getMessage().replyEmbeds(embed).queue();
     }
 }

@@ -51,12 +51,11 @@ class StartupTest
     @Test
     void registersExistingCommandInventoryWithoutAliasCollisions()
     {
-        HidekoBot.registerListeners(mock(JDA.class), mock(DatabaseSource.class));
-        assertEquals(18, Cache.getSlashCommandListener().getRegisteredCommands().size());
-        assertEquals(18, Cache.getMessageCommandListener().getRegisteredCommands().size());
-        assertEquals(2, Cache.getSlashCommandCompletionListener().getRegisteredCompleters().size());
-        Cache.getSlashCommandListener().getRegisteredCommands()
-                .forEach(command -> assertDoesNotThrow(() -> command.getSlashCommandData().toData()));
+        var catalog = HidekoBot.registerListeners(mock(JDA.class), mock(DatabaseSource.class)).catalog();
+        assertEquals(18, catalog.slashCommands().size());
+        assertEquals(18, catalog.prefixCommands().size());
+        assertEquals(2, catalog.completers().size());
+        catalog.slashCommands().forEach(command -> assertDoesNotThrow(() -> command.getSlashCommandData().toData()));
     }
 
     private Result start() throws IOException, InterruptedException

@@ -6,8 +6,7 @@ import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wtf.beatrice.hidekobot.Cache;
-import wtf.beatrice.hidekobot.HidekoBot;
+import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 
 import java.util.List;
@@ -32,12 +31,9 @@ public class CommandUtil
      *
      * @param force a boolean specifying if the update should be forced even if no differences were found.
      */
-    public static void updateSlashCommands(boolean force)
+    public static void updateSlashCommands(JDA api, CommandCatalog catalog, boolean force)
     {
-
-        List<CommandData> local = Cache.getSlashCommandListener().getRegisteredCommands().stream()
-                .map(SlashCommand::getSlashCommandData).toList();
-        JDA api = HidekoBot.getAPI();
+        List<CommandData> local = catalog.slashCommands().stream().map(SlashCommand::getSlashCommandData).toList();
         Runnable update = () -> api.updateCommands().addCommands(local).queue(
                 commands -> LOGGER.info("Synchronized {} Discord commands", commands.size()),
                 error -> LOGGER.warn("Could not update Discord commands", error));

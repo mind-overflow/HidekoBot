@@ -3,7 +3,7 @@ package wtf.beatrice.hidekobot.commands.base;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import wtf.beatrice.hidekobot.Cache;
-import wtf.beatrice.hidekobot.HidekoBot;
+import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.util.FormatUtil;
 import wtf.beatrice.hidekobot.util.RandomUtil;
 
@@ -18,14 +18,13 @@ public class BotInfo
         throw new IllegalStateException("Utility class");
     }
 
-    public static MessageEmbed generateEmbed(List<String> commandLabels)
+    public static MessageEmbed generateEmbed(CommandCatalog catalog, List<String> commandLabels, String avatarUrl)
     {
         EmbedBuilder embedBuilder = new EmbedBuilder();
         embedBuilder.setColor(Cache.getBotColor());
         embedBuilder.setTitle(Cache.getBotName());
 
-        // thumbnail
-        embedBuilder.setThumbnail(HidekoBot.getAPI().getSelfUser().getEffectiveAvatarUrl());
+        embedBuilder.setThumbnail(avatarUrl);
 
         // help field
         long ownerId = Cache.getBotOwnerId();
@@ -50,30 +49,9 @@ public class BotInfo
         }
         embedBuilder.addField("Type commands", commandsListBuilder.toString(), false);
 
-        // keep track of how many total commands we have
-        int commandsCount = 0;
-
-        // message commands info field
-        String messageCommandsInfo;
-        if (Cache.getMessageCommandListener() == null)
-            messageCommandsInfo = "❌ disabled";
-        else
-        {
-            messageCommandsInfo = "✅ available";
-            commandsCount += Cache.getMessageCommandListener().getRegisteredCommands().size();
-        }
-        embedBuilder.addField("Message commands", messageCommandsInfo, true);
-
-        // slash commands info field
-        String slashCommandsInfo;
-        if (Cache.getSlashCommandListener() == null)
-            slashCommandsInfo = "❌ disabled";
-        else
-        {
-            slashCommandsInfo = "✅ available";
-            commandsCount += Cache.getSlashCommandListener().getRegisteredCommands().size();
-        }
-        embedBuilder.addField("Slash commands", slashCommandsInfo, true);
+        int commandsCount = catalog.prefixCommands().size() + catalog.slashCommands().size();
+        embedBuilder.addField("Message commands", availability(catalog.prefixCommands()), true);
+        embedBuilder.addField("Slash commands", availability(catalog.slashCommands()), true);
 
         // random.org integration field
         String randomOrgInfo = switch (RandomUtil.randomOrgStatus())
@@ -122,5 +100,10 @@ public class BotInfo
                 false);
 
         return embedBuilder.build();
+    }
+
+    private static String availability(List<?> commands)
+    {
+        return commands.isEmpty() ? "❌ disabled" : "✅ available";
     }
 }

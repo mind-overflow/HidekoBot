@@ -7,6 +7,7 @@ import org.apache.commons.text.WordUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import wtf.beatrice.hidekobot.Cache;
+import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.commands.base.Alias;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
@@ -15,7 +16,12 @@ import java.util.*;
 
 public class HelpCommand implements MessageCommand
 {
+    private final CommandCatalog catalog;
 
+    public HelpCommand(CommandCatalog catalog)
+    {
+        this.catalog = catalog;
+    }
 
     @Override
     public LinkedList<String> getCommandLabels()
@@ -67,7 +73,7 @@ public class HelpCommand implements MessageCommand
             for (CommandCategory category : CommandCategory.values())
             {
                 LinkedList<MessageCommand> commandsOfThisCategory = new LinkedList<>();
-                for (MessageCommand command : Cache.getMessageCommandListener().getRegisteredCommands())
+                for (MessageCommand command : catalog.prefixCommands())
                 {
                     if (command.getCategory().equals(category))
                     {
@@ -113,8 +119,8 @@ public class HelpCommand implements MessageCommand
         } else
         {
 
-            String commandLabel = args[0].toLowerCase();
-            MessageCommand command = Cache.getMessageCommandListener().getRegisteredCommand(commandLabel);
+            String commandLabel = args[0].toLowerCase(Locale.ROOT);
+            MessageCommand command = catalog.prefixCommand(commandLabel);
             if (command == null)
             {
                 event.getMessage().reply("Unrecognized command: `" + commandLabel + "`!").queue(); // todo prettier
