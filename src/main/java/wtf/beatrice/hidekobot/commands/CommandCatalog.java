@@ -5,6 +5,7 @@ import wtf.beatrice.hidekobot.commands.completer.ProfileImageCommandCompleter;
 import wtf.beatrice.hidekobot.commands.message.AliasCommand;
 import wtf.beatrice.hidekobot.commands.message.HelloCommand;
 import wtf.beatrice.hidekobot.commands.slash.*;
+import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
 import wtf.beatrice.hidekobot.objects.commands.SlashArgumentsCompleter;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
@@ -20,6 +21,7 @@ import java.util.function.Function;
 public final class CommandCatalog
 {
     private final Map<String, SlashCommand> slashByName;
+    private final Map<String, CommandCategory> slashCategories;
     private final Map<String, MessageCommand> prefixByAlias;
     private final Map<String, SlashArgumentsCompleter> completerByName;
     private final List<SlashCommand> slashCommands;
@@ -35,7 +37,7 @@ public final class CommandCatalog
                     new CoinFlipCommand(), new DiceRollCommand(), new DieCommand(), new HelpCommand(catalog), new InviteCommand(),
                     new KickCommand(), new LoveCalculatorCommand(), new MagicBallCommand(), new PingCommand(),
                     new SayCommand(), new TimeoutCommand(), new TriviaCommand(trivia), new UrbanDictionaryCommand()),
-                    prefixCommandsEnabled ? List.of(new HelloCommand(), new AliasCommand(catalog),
+                    List.of(new HelloCommand(), new AliasCommand(catalog),
                             new wtf.beatrice.hidekobot.commands.message.AvatarCommand(),
                             new wtf.beatrice.hidekobot.commands.message.BanCommand(),
                             new wtf.beatrice.hidekobot.commands.message.BannerCommand(),
@@ -51,14 +53,15 @@ public final class CommandCatalog
                             new wtf.beatrice.hidekobot.commands.message.SayCommand(),
                             new wtf.beatrice.hidekobot.commands.message.TimeoutCommand(),
                             new wtf.beatrice.hidekobot.commands.message.TriviaCommand(trivia),
-                            new wtf.beatrice.hidekobot.commands.message.UrbanDictionaryCommand()) : List.of(),
-                    List.of(new ProfileImageCommandCompleter(avatar), new ProfileImageCommandCompleter(banner)));
+                            new wtf.beatrice.hidekobot.commands.message.UrbanDictionaryCommand()),
+                    List.of(new ProfileImageCommandCompleter(avatar), new ProfileImageCommandCompleter(banner)),
+                    prefixCommandsEnabled);
         });
     }
 
     CommandCatalog(List<SlashCommand> slash, List<MessageCommand> prefix, List<SlashArgumentsCompleter> completers)
     {
-        this(unused -> new Definitions(slash, prefix, completers));
+        this(unused -> new Definitions(slash, prefix, completers, true));
     }
 
     private CommandCatalog(Function<CommandCatalog, Definitions> factory)
@@ -80,8 +83,19 @@ public final class CommandCatalog
             for (String label : labels) addUnique(aliases, normalize(label), command, "prefix alias");
             primary.put(normalize(labels.getFirst()), command);
         }
-        prefixCommands = List.copyOf(primary.values());
-        prefixByAlias = Map.copyOf(aliases);
+        // shared commands keep the same category even when prefix dispatch is disabled
+        Map<String, CommandCategory> categories = new HashMap<>();
+        for (String name : slash.keySet())
+        {
+            MessageCommand counterpart = aliases.get(name);
+            CommandCategory category = counterpart == null
+                    ? ("die".equals(name) ? CommandCategory.MODERATION : CommandCategory.TOOLS)
+                    : counterpart.getCategory();
+            categories.put(name, category);
+        }
+        slashCategories = Map.copyOf(categories);
+        prefixCommands = definitions.prefixEnabled() ? List.copyOf(primary.values()) : List.of();
+        prefixByAlias = definitions.prefixEnabled() ? Map.copyOf(aliases) : Map.of();
 
         Map<String, SlashArgumentsCompleter> completion = new TreeMap<>();
         for (SlashArgumentsCompleter completer : definitions.completers())
@@ -106,6 +120,7 @@ public final class CommandCatalog
     }
 
     public SlashCommand slashCommand(String name) { return slashByName.get(name); }
+    public CommandCategory slashCategory(String name) { return slashCategories.get(name); }
     public MessageCommand prefixCommand(String label) { return prefixByAlias.get(normalize(label)); }
     public SlashArgumentsCompleter completer(String name) { return completerByName.get(name); }
     public List<SlashCommand> slashCommands() { return slashCommands; }
@@ -113,5 +128,5 @@ public final class CommandCatalog
     public List<SlashArgumentsCompleter> completers() { return completers; }
 
     private record Definitions(List<SlashCommand> slash, List<MessageCommand> prefix,
-                               List<SlashArgumentsCompleter> completers) { }
+                               List<SlashArgumentsCompleter> completers, boolean prefixEnabled) { }
 }

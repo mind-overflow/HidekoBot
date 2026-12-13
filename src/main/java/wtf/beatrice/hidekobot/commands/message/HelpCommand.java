@@ -2,6 +2,7 @@ package wtf.beatrice.hidekobot.commands.message;
 
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.apache.commons.text.WordUtils;
 import org.jetbrains.annotations.NotNull;
@@ -9,10 +10,14 @@ import org.jetbrains.annotations.Nullable;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.commands.base.Alias;
+import wtf.beatrice.hidekobot.commands.base.HelpOverview;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
 
-import java.util.*;
+import java.util.Collections;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Locale;
 
 public class HelpCommand implements MessageCommand
 {
@@ -66,56 +71,14 @@ public class HelpCommand implements MessageCommand
     @Override
     public void runCommand(MessageReceivedEvent event, String label, String[] args)
     {
-        LinkedHashMap<CommandCategory, LinkedList<MessageCommand>> commandCategories = new LinkedHashMap<>();
-
         if (args.length == 0)
         {
-            for (CommandCategory category : CommandCategory.values())
-            {
-                LinkedList<MessageCommand> commandsOfThisCategory = new LinkedList<>();
-                for (MessageCommand command : catalog.prefixCommands())
-                {
-                    if (command.getCategory().equals(category))
-                    {
-                        commandsOfThisCategory.add(command);
-                    }
-                }
-
-                commandCategories.put(category, commandsOfThisCategory);
-            }
-
-            EmbedBuilder embedBuilder = new EmbedBuilder();
-            embedBuilder.setColor(Cache.getBotColor());
-            embedBuilder.setTitle("Bot Help");
-
-            embedBuilder.addField("General Help",
-                    "Type `" + Cache.getBotPrefix() + " help [command]` to get help on a specific command." +
-                            "\nYou will find a list of commands organized in categories below.",
-                    false);
-
-            for (Map.Entry<CommandCategory, LinkedList<MessageCommand>> entry : commandCategories.entrySet())
-            {
-                StringBuilder commandsList = new StringBuilder();
-                CommandCategory category = entry.getKey();
-                LinkedList<MessageCommand> commandsOfThisCategory = entry.getValue();
-
-                for (int pos = 0; pos < commandsOfThisCategory.size(); pos++)
-                {
-                    MessageCommand command = commandsOfThisCategory.get(pos);
-                    commandsList.append("`").append(command.getCommandLabels().get(0)).append("`");
-
-                    if (pos + 1 != commandsOfThisCategory.size())
-                        commandsList.append(", "); // separate with comma except on last run
-                }
-
-                String niceCategoryName = category.name().replace("_", " ");
-                niceCategoryName = WordUtils.capitalizeFully(niceCategoryName);
-                niceCategoryName = category.getEmoji() + " " + niceCategoryName;
-
-                embedBuilder.addField(niceCategoryName, commandsList.toString(), false);
-            }
-
-            event.getMessage().replyEmbeds(embedBuilder.build()).queue();
+            List<HelpOverview.Entry> commands = catalog.prefixCommands().stream()
+                    .map(command -> new HelpOverview.Entry(command.getCategory(), command.getCommandLabels().getFirst()))
+                    .toList();
+            String instructions = "Type `" + Cache.getBotPrefix() + " help [command]` to get help on a specific command.";
+            MessageEmbed overview = HelpOverview.render(instructions, commands);
+            event.getMessage().replyEmbeds(overview).queue();
         } else
         {
 

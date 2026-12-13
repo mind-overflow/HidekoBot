@@ -31,7 +31,7 @@ The first run creates `config.yml` in the current directory and exits successful
 
 When ready, the bot prints an invite link that requests only the permissions it uses, not Administrator. If an existing installation was granted Administrator, remove it manually from the bot's role.
 
-Slash commands and the `hideko`/`hde` prefixes are enabled by default. Use `/help` to list slash commands and their descriptions. To use the prefixes, enable the privileged **Message Content Intent** in the Discord Developer Portal. For a slash-only deployment, set `prefix-commands-enabled: false` in `config.yml` and restart the bot; it will no longer request that intent.
+Slash commands and the `hideko`/`hde` prefixes are enabled by default. Use `/help` to browse slash commands by category or `hideko help` to browse prefix commands. To use the prefixes, enable the privileged **Message Content Intent** in the Discord Developer Portal. For a slash-only deployment, set `prefix-commands-enabled: false` in `config.yml` and restart the bot; it will no longer request that intent.
 
 Moderation commands and `say` are server-only. `clear` deletes up to 1,000 recent messages before the command and skips messages that are too old for Discord's bulk deletion (14 days).
 
