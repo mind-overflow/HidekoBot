@@ -70,6 +70,10 @@ public class ConfigurationSource
                 {
                     throw new IOException("Expected a Discord user ID for " + key + " in " + path);
                 }
+            } else if (entry == ConfigurationEntry.PREFIX_COMMANDS_ENABLED)
+            {
+                if (!(value instanceof Boolean))
+                    throw new IOException("Expected a boolean for " + key + " in " + path);
             } else if (!(value instanceof String))
             {
                 throw new IOException("Expected a string for " + key + " in " + path);
@@ -78,6 +82,11 @@ public class ConfigurationSource
         }
         values.putAll(loaded);
         return false;
+    }
+
+    public boolean prefixCommandsEnabled()
+    {
+        return (Boolean) getConfigValue(ConfigurationEntry.PREFIX_COMMANDS_ENABLED);
     }
 
     public Object getConfigValue(ConfigurationEntry key)

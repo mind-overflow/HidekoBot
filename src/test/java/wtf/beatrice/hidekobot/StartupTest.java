@@ -1,9 +1,15 @@
 package wtf.beatrice.hidekobot;
 
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.requests.GatewayIntent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
+import wtf.beatrice.hidekobot.listeners.ButtonInteractionListener;
+import wtf.beatrice.hidekobot.listeners.MessageCommandListener;
+import wtf.beatrice.hidekobot.listeners.SelectMenuInteractionListener;
+import wtf.beatrice.hidekobot.listeners.SlashCommandCompletionListener;
+import wtf.beatrice.hidekobot.listeners.SlashCommandListener;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,7 +17,7 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.*;
 
 class StartupTest
 {
@@ -51,11 +57,30 @@ class StartupTest
     @Test
     void registersExistingCommandInventoryWithoutAliasCollisions()
     {
-        var catalog = HidekoBot.registerListeners(mock(JDA.class), mock(DatabaseSource.class)).catalog();
+        var api = mock(JDA.class);
+        var catalog = HidekoBot.registerListeners(api, mock(DatabaseSource.class), true).catalog();
+        verify(api).addEventListener(isA(MessageCommandListener.class));
         assertEquals(18, catalog.slashCommands().size());
         assertEquals(18, catalog.prefixCommands().size());
         assertEquals(2, catalog.completers().size());
         catalog.slashCommands().forEach(command -> assertDoesNotThrow(() -> command.getSlashCommandData().toData()));
+    }
+
+    @Test
+    void slashOnlyOmitsThePrefixListenerAndThePrivilegedIntent()
+    {
+        var intentsWithPrefix = HidekoBot.gatewayIntents(true);
+        assertTrue(intentsWithPrefix.remove(GatewayIntent.MESSAGE_CONTENT));
+        assertEquals(intentsWithPrefix, HidekoBot.gatewayIntents(false));
+
+        var api = mock(JDA.class);
+        var catalog = HidekoBot.registerListeners(api, mock(DatabaseSource.class), false).catalog();
+        assertTrue(catalog.prefixCommands().isEmpty());
+        assertEquals(18, catalog.slashCommands().size());
+        assertEquals(2, catalog.completers().size());
+        verify(api).addEventListener(isA(SlashCommandListener.class), isA(SlashCommandCompletionListener.class),
+                isA(ButtonInteractionListener.class), isA(SelectMenuInteractionListener.class));
+        verifyNoMoreInteractions(api);
     }
 
     private Result start() throws IOException, InterruptedException

@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -86,15 +87,17 @@ public class HidekoBot
         Cache.setPropertiesSourceInstance(properties);
         Cache.setStartupTime(LocalDateTime.now());
 
+        boolean prefixCommandsEnabled = configuration.prefixCommandsEnabled();
         startDatabase(directory.resolve("db.sqlite"));
-        startDiscord(token);
+        startDiscord(token, prefixCommandsEnabled);
         jda.awaitReady();
         String botUserId = jda.getSelfUser().getId();
         Cache.setBotApplicationId(botUserId);
         Cache.setVerbose(Arrays.asList(args).contains("verbose"));
-        var discord = registerListeners(jda, database);
+        var discord = registerListeners(jda, database, prefixCommandsEnabled);
         CommandUtil.updateSlashCommands(jda, discord.catalog(), Arrays.asList(args).contains("refresh"));
-        startTasks(discord.expiry());
+        String helpHint = prefixCommandsEnabled ? Cache.getBotPrefix() + " help" : "/botinfo";
+        startTasks(discord.expiry(), new StatusUpdateTask(jda, helpHint));
 
         jda.getPresence().setStatus(OnlineStatus.ONLINE);
         LOGGER.info("\n\n{}\nv{} - bot is ready!\n", FormatUtil.getLogo(), Cache.getBotVersion());
@@ -112,14 +115,13 @@ public class HidekoBot
         Cache.setDatabaseSourceInstance(database);
     }
 
-    private static void startDiscord(String token) throws IOException
+    private static void startDiscord(String token, boolean prefixCommandsEnabled) throws IOException
     {
         JDA api;
         try
         {
-            api = JDABuilder.createDefault(token)
+            api = JDABuilder.createDefault(token, gatewayIntents(prefixCommandsEnabled))
                     .setEnableShutdownHook(false)
-                    .enableIntents(GatewayIntent.MESSAGE_CONTENT, GatewayIntent.DIRECT_MESSAGES, GatewayIntent.GUILD_MESSAGES)
                     .build();
         } catch (InvalidTokenException e)
         {
@@ -136,13 +138,24 @@ public class HidekoBot
         }
     }
 
-    static DiscordRuntime registerListeners(JDA api, DatabaseSource messages)
+    static EnumSet<GatewayIntent> gatewayIntents(boolean prefixCommandsEnabled)
+    {
+        var intents = GatewayIntent.getIntents(GatewayIntent.DEFAULT);
+        intents.add(GatewayIntent.GUILD_MESSAGES);
+        intents.add(GatewayIntent.DIRECT_MESSAGES);
+        if (prefixCommandsEnabled) intents.add(GatewayIntent.MESSAGE_CONTENT);
+        else intents.remove(GatewayIntent.MESSAGE_CONTENT);
+        return intents;
+    }
+
+    static DiscordRuntime registerListeners(JDA api, DatabaseSource messages, boolean prefixCommandsEnabled)
     {
         var expiry = new ExpiredMessageTask(messages, api);
         var trivia = new Trivia(new OpenTriviaClient(), Cache.getTaskScheduler(), messages,
                 expiry::expireNow, Cache.getBotColor());
-        var catalog = CommandCatalog.forBot(trivia);
-        api.addEventListener(new MessageCommandListener(catalog, COMMANDS), new SlashCommandListener(catalog, COMMANDS),
+        var catalog = CommandCatalog.forBot(trivia, prefixCommandsEnabled);
+        if (!catalog.prefixCommands().isEmpty()) api.addEventListener(new MessageCommandListener(catalog, COMMANDS));
+        api.addEventListener(new SlashCommandListener(catalog, COMMANDS),
                 new SlashCommandCompletionListener(catalog), new ButtonInteractionListener(COMMANDS, trivia, messages),
                 new SelectMenuInteractionListener(COMMANDS, trivia));
         return new DiscordRuntime(catalog, expiry);
@@ -150,11 +163,11 @@ public class HidekoBot
 
     record DiscordRuntime(CommandCatalog catalog, ExpiredMessageTask expiry) { }
 
-    private static void startTasks(ExpiredMessageTask expiry)
+    private static void startTasks(ExpiredMessageTask expiry, StatusUpdateTask presence)
     {
         ScheduledExecutorService scheduler = Cache.getTaskScheduler();
         schedule(scheduler, "message expiration", expiry, 5, 5);
-        schedule(scheduler, "presence", new StatusUpdateTask(), 0, 300);
+        schedule(scheduler, "presence", presence, 0, 300);
         schedule(INTEGRATIONS, "heartbeat", new HeartBeatTask(), 10, 30);
         String randomOrgKey = Cache.getRandomOrgApiKey();
         if (RandomUtil.isRandomOrgConfigured(randomOrgKey))

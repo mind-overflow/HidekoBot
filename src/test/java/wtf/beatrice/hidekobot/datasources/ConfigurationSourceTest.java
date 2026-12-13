@@ -25,12 +25,24 @@ class ConfigurationSourceTest
         assertFalse(source.initConfig());
         assertEquals(123456789012345678L, source.getConfigValue(ConfigurationEntry.BOT_OWNER_ID));
         assertEquals("", source.getConfigValue(ConfigurationEntry.HEARTBEAT_LINK));
+        assertTrue(source.prefixCommandsEnabled());
         assertEquals(original, Files.readString(file));
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void readsPrefixMode(boolean enabled) throws IOException
+    {
+        Path file = directory.resolve("config.yml");
+        Files.writeString(file, "prefix-commands-enabled: " + enabled + "\n");
+        var source = new ConfigurationSource(file);
+        assertFalse(source.initConfig());
+        assertEquals(enabled, source.prefixCommandsEnabled());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"bot-token: [test-marker", "bot-token: test-marker\nbot-token: duplicated\n",
-            "bot-token: test-marker\nbot-owner-id: wrong\n", "[test-marker]\n"})
+            "bot-token: test-marker\nbot-owner-id: wrong\n", "prefix-commands-enabled: 'test-marker'\n", "[test-marker]\n"})
     void rejectsMalformedOrInvalidYamlWithoutLeakingOrOverwritingIt(String original) throws IOException
     {
         Path file = directory.resolve("config.yml");

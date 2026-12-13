@@ -28,7 +28,7 @@ class CommandContractTest
     @BeforeEach
     void registerCommands()
     {
-        catalog = HidekoBot.registerListeners(mock(JDA.class), mock(DatabaseSource.class)).catalog();
+        catalog = HidekoBot.registerListeners(mock(JDA.class), mock(DatabaseSource.class), true).catalog();
     }
 
     @Test

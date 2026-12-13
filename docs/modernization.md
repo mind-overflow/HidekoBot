@@ -1,8 +1,16 @@
 # HidekoBot modernization assessment
 
-Baseline: `91c610b` (`0.6.3-SNAPSHOT`). This document describes the existing bot and proposes an upgrade path; it does not change runtime behavior. The [contributor guide](../AGENTS.md) holds the ongoing working conventions.
+Baseline: `91c610b` (`0.6.3-SNAPSHOT`). The assessment below records the starting point; the implementation status tracks changes since then. The [contributor guide](../AGENTS.md) holds the ongoing working conventions.
 
-## What the bot does
+## Implemented since the baseline
+
+- SQLite-backed buttons and the Trivia menu defer the interaction before admitting work to a bounded executor. Storage errors, expired controls, and ownership failures no longer share the same response. The per-message lease still covers Discord edits and state updates.
+- Trivia skips questions that exceed the embed field limit. It continues with valid questions or releases the channel reservation and explains the issue if none fit.
+- Updated SQLite JDBC, SnakeYAML, jsoup, JSON-java, SLF4J, JUnit, and the Maven resources, compiler, Surefire, and assembly plugins. The build remains on Java 21 and JDA 6.7.0. Sonar, OWASP, and the Tink-related overrides remain unchanged pending CI and transitive review.
+- One immutable command catalog supplies listeners, prefix help and alias lookups, `/botinfo`, autocomplete, and slash sync. `Cache` no longer owns listener registries. The versioned command snapshot is unchanged. Set `prefix-commands-enabled: false` to omit both prefix commands and the privileged content intent; existing installations remain enabled by default.
+- The updated offline suite and packaged JAR have been verified with JDK 21 on Linux x86-64. The JAR includes the SQLite ARM64 native library, but execution on ARM64 and live Discord staging still need verification.
+
+## What the bot does at the baseline
 
 | Area | Behavior at the baseline |
 | --- | --- |

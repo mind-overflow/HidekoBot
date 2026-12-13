@@ -26,12 +26,11 @@ public class BotInfo
 
         embedBuilder.setThumbnail(avatarUrl);
 
-        // help field
         long ownerId = Cache.getBotOwnerId();
-        String prefix = Cache.getBotPrefix();
+        String help = catalog.prefixCommands().isEmpty() ? "Type `/` to find available slash commands."
+                : "Type `" + Cache.getBotPrefix() + " help` for help, or `/` to find available slash commands.";
         embedBuilder.addField("Getting started",
-                (ownerId == 0 ? "" : "This instance is run by <@" + Long.toUnsignedString(ownerId) + ">.\n") +
-                        "Type `/help` for help! The bot prefix is `" + prefix + "`.",
+                (ownerId == 0 ? "" : "This instance is run by <@" + Long.toUnsignedString(ownerId) + ">.\n") + help,
                 false);
 
         // type-specific commands list field

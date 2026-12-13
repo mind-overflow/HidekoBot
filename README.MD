@@ -29,7 +29,11 @@ Additionally available parameters are:
   
 The first run creates `config.yml` in the current directory and exits successfully. Set `bot-token` and run the bot again. Set `bot-owner-id` only if you want to enable owner-only `/die`; `heartbeat-link` and `random-org-api-key` are optional. Missing keys take defaults without rewriting an existing file. Invalid configuration or an unusable SQLite database causes a nonzero exit. Never commit your token or live config.
 
-When ready, the bot prints an invite link that requests only the permissions it uses, not Administrator. If an existing installation was granted Administrator, remove it manually from the bot's role. Slash commands and the `hideko`/`hde` prefixes are supported. The bot currently requests the privileged **Message Content Intent** at startup for prefix commands; enable it in the Discord Developer Portal even if you only plan to use slash commands. Moderation commands and `say` are server-only. `clear` deletes up to 1,000 recent messages before the command and skips messages that are too old for Discord's bulk deletion (14 days).
+When ready, the bot prints an invite link that requests only the permissions it uses, not Administrator. If an existing installation was granted Administrator, remove it manually from the bot's role.
+
+Slash commands and the `hideko`/`hde` prefixes are enabled by default. To use the prefixes, enable the privileged **Message Content Intent** in the Discord Developer Portal. For a slash-only deployment, set `prefix-commands-enabled: false` in `config.yml` and restart the bot; it will no longer request that intent.
+
+Moderation commands and `say` are server-only. `clear` deletes up to 1,000 recent messages before the command and skips messages that are too old for Discord's bulk deletion (14 days).
 
 SQLite (`db.sqlite`) is initialized before connecting to Discord. Back up this file before changing deployments.
 

@@ -1,17 +1,14 @@
 package wtf.beatrice.hidekobot.runnables;
 
+import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Activity;
-import wtf.beatrice.hidekobot.Cache;
-import wtf.beatrice.hidekobot.HidekoBot;
 import wtf.beatrice.hidekobot.util.RandomUtil;
 
-import java.util.Arrays;
 import java.util.List;
 
 public class StatusUpdateTask implements Runnable
 {
-
-    List<String> statuses = Arrays.asList(
+    private static final List<String> STATUSES = List.of(
             "Hatsune Miku: Project DIVA",
             "Wii Sports",
             "Excel",
@@ -21,11 +18,20 @@ public class StatusUpdateTask implements Runnable
             "Mario Kart Wii"
     );
 
+    private final JDA api;
+    private final String helpHint;
+
+    public StatusUpdateTask(JDA api, String helpHint)
+    {
+        this.api = api;
+        this.helpHint = helpHint;
+    }
+
     @Override
     public void run()
     {
-        int randomPos = RandomUtil.getRandomNumber(0, statuses.size() - 1);
-        String status = statuses.get(randomPos) + " | " + Cache.getBotPrefix() + " help";
-        HidekoBot.getAPI().getPresence().setActivity(Activity.playing(status));
+        int randomPos = RandomUtil.getRandomNumber(0, STATUSES.size() - 1);
+        String status = STATUSES.get(randomPos) + " | " + helpHint;
+        api.getPresence().setActivity(Activity.playing(status));
     }
 }

@@ -25,7 +25,7 @@ public final class CommandCatalog
     private final List<MessageCommand> prefixCommands;
     private final List<SlashArgumentsCompleter> completers;
 
-    public static CommandCatalog forBot(Trivia trivia)
+    public static CommandCatalog forBot(Trivia trivia, boolean prefixCommandsEnabled)
     {
         return new CommandCatalog(catalog -> {
             var avatar = new AvatarCommand();
@@ -34,7 +34,7 @@ public final class CommandCatalog
                     new CoinFlipCommand(), new DiceRollCommand(), new DieCommand(), new HelpCommand(), new InviteCommand(),
                     new KickCommand(), new LoveCalculatorCommand(), new MagicBallCommand(), new PingCommand(),
                     new SayCommand(), new TimeoutCommand(), new TriviaCommand(trivia), new UrbanDictionaryCommand()),
-                    List.of(new HelloCommand(), new AliasCommand(catalog),
+                    prefixCommandsEnabled ? List.of(new HelloCommand(), new AliasCommand(catalog),
                             new wtf.beatrice.hidekobot.commands.message.AvatarCommand(),
                             new wtf.beatrice.hidekobot.commands.message.BanCommand(),
                             new wtf.beatrice.hidekobot.commands.message.BannerCommand(),
@@ -50,7 +50,7 @@ public final class CommandCatalog
                             new wtf.beatrice.hidekobot.commands.message.SayCommand(),
                             new wtf.beatrice.hidekobot.commands.message.TimeoutCommand(),
                             new wtf.beatrice.hidekobot.commands.message.TriviaCommand(trivia),
-                            new wtf.beatrice.hidekobot.commands.message.UrbanDictionaryCommand()),
+                            new wtf.beatrice.hidekobot.commands.message.UrbanDictionaryCommand()) : List.of(),
                     List.of(new ProfileImageCommandCompleter(avatar), new ProfileImageCommandCompleter(banner)));
         });
     }
