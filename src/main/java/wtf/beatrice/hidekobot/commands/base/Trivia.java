@@ -5,6 +5,7 @@ import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.selections.SelectOption;
 import net.dv8tion.jda.api.components.selections.StringSelectMenu;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
@@ -191,7 +192,9 @@ public final class Trivia
             List<TriviaQuestion> questions;
             try
             {
-                questions = client.questions(category.categoryId());
+                questions = client.questions(category.categoryId()).stream()
+                        .filter(question -> question.question().length() <= MessageEmbed.VALUE_MAX_LENGTH)
+                        .toList();
             } catch (OpenTriviaClient.Failure e)
             {
                 endSession(channelId, session);
@@ -202,6 +205,12 @@ public final class Trivia
                     case UNAVAILABLE -> "Couldn't start trivia. Please try again later.";
                 };
                 hook.editMessageById(announcement.getId(), error).queue();
+                return;
+            }
+            if (questions.isEmpty())
+            {
+                endSession(channelId, session);
+                hook.editMessageById(announcement.getId(), "No questions fit in Discord for this category. Try another one.").queue();
                 return;
             }
             expireButtons.accept(event.getMessageId());

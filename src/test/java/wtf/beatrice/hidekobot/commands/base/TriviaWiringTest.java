@@ -10,6 +10,7 @@ import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionE
 import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
 import net.dv8tion.jda.api.requests.restaction.WebhookMessageCreateAction;
+import net.dv8tion.jda.api.requests.restaction.WebhookMessageEditAction;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import wtf.beatrice.hidekobot.commands.base.OpenTriviaClient.Response;
@@ -82,6 +83,77 @@ class TriviaWiringTest
         trivia.trackMessage(message, author);
         verify(database).trackInteraction(message, author);
     }
+
+    @Test
+    void skipsOversizedQuestionsAndSendsAQuestionAtTheEmbedLimit()
+    {
+        String valid = "Q".repeat(MessageEmbed.VALUE_MAX_LENGTH);
+        var start = startTrivia(question(valid + "?") + "," + question(valid));
+        var post = mock(MessageCreateAction.class, RETURNS_SELF);
+        var message = mock(Message.class);
+        when(start.channel().sendMessageEmbeds(any(MessageEmbed.class))).thenReturn(post);
+        when(post.submit()).thenReturn(CompletableFuture.completedFuture(message));
+
+        start.trivia().handleMenuSelection(start.menu(), start.hook());
+        var task = ArgumentCaptor.forClass(Runnable.class);
+        verify(start.timer()).schedule(task.capture(), eq(0L), eq(TimeUnit.SECONDS));
+        task.getValue().run();
+        var embed = ArgumentCaptor.forClass(MessageEmbed.class);
+        verify(start.channel()).sendMessageEmbeds(embed.capture());
+        assertEquals(valid, embed.getValue().getFields().getFirst().getValue());
+        assertTrue(embed.getValue().getTitle().endsWith("(1/1)"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anUnusableSetReleasesTheChannelWithoutSchedulingARound()
+    {
+        var start = startTrivia(question("Q".repeat(MessageEmbed.VALUE_MAX_LENGTH + 1)));
+        var edit = mock(WebhookMessageEditAction.class);
+        when(start.hook().editMessageById(eq("300"), anyString())).thenReturn(edit);
+
+        start.trivia().handleMenuSelection(start.menu(), start.hook());
+        assertFalse(start.trivia().isRunning("200"));
+        verify(start.hook()).editMessageById(eq("300"), contains("No questions fit"));
+        verify(edit).queue();
+        verifyNoInteractions(start.timer());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static TriviaStart startTrivia(String questions)
+    {
+        var database = mock(DatabaseSource.class);
+        var timer = mock(ScheduledExecutorService.class);
+        var menu = mock(StringSelectInteractionEvent.class);
+        var user = mock(User.class);
+        var channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
+        var hook = mock(InteractionHook.class);
+        var reply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
+        var announcement = mock(Message.class);
+        when(announcement.getId()).thenReturn("300");
+        when(hook.sendMessage("Starting new Trivia session!")).thenReturn(reply);
+        when(reply.complete()).thenReturn(announcement);
+        when(menu.getUser()).thenReturn(user);
+        when(user.getId()).thenReturn("42");
+        when(menu.getMessageId()).thenReturn("100");
+        when(menu.getChannel()).thenReturn((MessageChannelUnion) channel);
+        when(channel.getId()).thenReturn("200");
+        when(menu.getSelectedOptions()).thenReturn(List.of(SelectOption.of("History", "23")));
+        when(database.checkInteractionAccess("42", "100")).thenReturn(ALLOWED);
+        var provider = new OpenTriviaClient(url -> new Response(200, null,
+                "{\"response_code\":0,\"results\":[" + questions + "]}"), () -> 0L);
+        return new TriviaStart(new Trivia(provider, timer, database, id -> { }, Color.PINK), timer, channel, menu, hook);
+    }
+
+    private static String question(String question)
+    {
+        return """
+                {"question":"%s","correct_answer":"Yes","incorrect_answers":["1","2","3"]}
+                """.formatted(question);
+    }
+
+    private record TriviaStart(Trivia trivia, ScheduledExecutorService timer, TextChannel channel,
+                               StringSelectInteractionEvent menu, InteractionHook hook) { }
 
     private static OpenTriviaClient provider()
     {
