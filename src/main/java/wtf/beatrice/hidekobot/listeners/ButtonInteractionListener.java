@@ -5,6 +5,7 @@ import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
+import wtf.beatrice.hidekobot.commands.base.UrbanDictionary.Navigation;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.objects.fun.TriviaRound;
 import wtf.beatrice.hidekobot.util.CommandErrors;
@@ -36,12 +37,16 @@ public class ButtonInteractionListener extends ListenerAdapter
     private void dispatch(ButtonInteractionEvent event)
     {
         String id = event.getComponentId().toLowerCase(Locale.ROOT);
+        var navigation = Navigation.parse(id);
+        if (navigation != null)
+        {
+            deferred.dispatch(id, event, hook -> tracked.changePage(event, hook, navigation));
+            return;
+        }
         switch (id)
         {
             case "coinflip_reflip" -> deferred.dispatch(id, event, hook -> tracked.reflip(event, hook));
             case "generic_dismiss" -> deferred.dispatch(id, event, hook -> tracked.delete(event, hook));
-            case "urban_nextpage" -> deferred.dispatch(id, event, hook -> tracked.changePage(event, hook, 1));
-            case "urban_previouspage" -> deferred.dispatch(id, event, hook -> tracked.changePage(event, hook, -1));
             // old questions have no active round after a restart
             case "trivia_correct", "trivia_wrong_1", "trivia_wrong_2", "trivia_wrong_3" -> trivia.handleAnswer(event);
             default -> {

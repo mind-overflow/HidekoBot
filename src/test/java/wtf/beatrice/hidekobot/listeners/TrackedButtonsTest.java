@@ -13,6 +13,7 @@ import net.dv8tion.jda.api.requests.restaction.WebhookMessageEditAction;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import wtf.beatrice.hidekobot.commands.base.CoinFlip;
+import wtf.beatrice.hidekobot.commands.base.UrbanDictionary.Navigation;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource.UrbanState;
 import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
@@ -85,13 +86,13 @@ class TrackedButtonsTest
         when(db.advanceUrbanPage("101", 0, 1)).thenReturn(true);
         when(hook.editOriginalComponents(any(MessageTopLevelComponent.class))).thenReturn(edit);
         when(edit.complete()).thenAnswer(call -> {
-            buttons.changePage(event, overlapping, 1);
+            buttons.changePage(event, overlapping, Navigation.parse("urban_nextpage:0"));
             verify(overlapping).sendMessage(MessageInteractionGuard.BUSY);
             verify(db, never()).advanceUrbanPage(anyString(), anyInt(), anyInt());
             return null;
         });
 
-        buttons.changePage(event, hook, 1);
+        buttons.changePage(event, hook, Navigation.parse("urban_nextpage:0"));
         verify(edit).setEmbeds(any(MessageEmbed.class));
         verify(db).advanceUrbanPage("101", 0, 1);
     }
@@ -110,11 +111,76 @@ class TrackedButtonsTest
         when(hook.editOriginalComponents(any(MessageTopLevelComponent.class))).thenReturn(edit);
         when(edit.complete()).thenThrow(new IllegalStateException("test Discord error"));
 
-        assertThrows(IllegalStateException.class, () -> buttons.changePage(event, hook, 1));
+        var next = Navigation.parse("urban_nextpage:0");
+        assertThrows(IllegalStateException.class, () -> buttons.changePage(event, hook, next));
         verify(db, never()).advanceUrbanPage(anyString(), anyInt(), anyInt());
         var retry = hook();
-        buttons.changePage(event, retry, -1);
+        buttons.changePage(event, retry, Navigation.parse("urban_previouspage"));
         verify(retry).sendMessage("There is no page in that direction.");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void failedSaveRestoresTheSavedPageAndItsButtons()
+    {
+        var db = mock(DatabaseSource.class);
+        var buttons = new TrackedButtons(db);
+        var event = event("103");
+        var hook = hook();
+        when(db.checkInteractionAccess("42", "103")).thenReturn(ALLOWED);
+        when(db.getUrbanState("103")).thenReturn(state());
+        var edit = mock(WebhookMessageEditAction.class, RETURNS_SELF);
+        var restore = mock(WebhookMessageEditAction.class, RETURNS_SELF);
+        when(hook.editOriginalComponents(any(MessageTopLevelComponent.class))).thenReturn(edit, restore);
+
+        buttons.changePage(event, hook, Navigation.parse("urban_nextpage"));
+
+        var order = inOrder(edit, db, restore);
+        order.verify(edit).complete();
+        order.verify(db).advanceUrbanPage("103", 0, 1);
+        order.verify(restore).complete();
+        var embed = ArgumentCaptor.forClass(MessageEmbed.class);
+        verify(restore).setEmbeds(embed.capture());
+        assertEquals("One", embed.getValue().getFields().getFirst().getValue());
+        var rows = ArgumentCaptor.forClass(ActionRow.class);
+        verify(hook, times(2)).editOriginalComponents(rows.capture());
+        var restored = rows.getValue().getButtons();
+        assertTrue(restored.getFirst().isDisabled());
+        assertEquals("urban_nextpage:0", restored.get(1).getCustomId());
+        verify(hook).sendMessage(contains("restored the previous page"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void afterAFailedRestoreClickingTheUnsavedPageRepairsItWithoutNavigating()
+    {
+        var db = mock(DatabaseSource.class);
+        var buttons = new TrackedButtons(db);
+        var event = event("104");
+        when(db.checkInteractionAccess("42", "104")).thenReturn(ALLOWED);
+        when(db.getUrbanState("104")).thenReturn(state());
+        var hook = hook();
+        var edit = mock(WebhookMessageEditAction.class, RETURNS_SELF);
+        when(hook.editOriginalComponents(any(MessageTopLevelComponent.class))).thenReturn(edit);
+        when(edit.complete()).thenReturn(null).thenThrow(new IllegalStateException("restore failed"));
+
+        buttons.changePage(event, hook, Navigation.parse("urban_nextpage:0"));
+        verify(hook).sendMessage(contains("couldn't save or restore"));
+        var rows = ArgumentCaptor.forClass(ActionRow.class);
+        verify(hook, times(2)).editOriginalComponents(rows.capture());
+        String backOnUnsavedPage = rows.getAllValues().getFirst().getButtons().getFirst().getCustomId();
+
+        var retry = hook();
+        var repair = mock(WebhookMessageEditAction.class, RETURNS_SELF);
+        when(retry.editOriginalComponents(any(MessageTopLevelComponent.class))).thenReturn(repair);
+        buttons.changePage(event, retry, Navigation.parse(backOnUnsavedPage));
+
+        verify(db).advanceUrbanPage(anyString(), anyInt(), anyInt());
+        var embed = ArgumentCaptor.forClass(MessageEmbed.class);
+        verify(repair).setEmbeds(embed.capture());
+        verify(repair).complete();
+        assertEquals("One", embed.getValue().getFields().getFirst().getValue());
+        verify(retry).sendMessage(contains("restored the saved page"));
     }
 
     private static UrbanState state()

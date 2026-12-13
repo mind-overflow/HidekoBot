@@ -16,6 +16,9 @@ import java.util.List;
 
 public final class UrbanDictionary
 {
+    private static final String BACK = "urban_previouspage";
+    private static final String NEXT = "urban_nextpage";
+
     private UrbanDictionary() { }
 
     public static LinkedList<String> getCommandLabels()
@@ -39,6 +42,38 @@ public final class UrbanDictionary
 
     public record PageView(MessageEmbed embed, ActionRow buttons) { }
 
+    public record Navigation(int offset, int displayedPage)
+    {
+        private static final int LEGACY_PAGE = -1;
+
+        public static Navigation parse(String componentId)
+        {
+            int separator = componentId.indexOf(':');
+            String action = separator < 0 ? componentId : componentId.substring(0, separator);
+            int offset = switch (action)
+            {
+                case BACK -> -1;
+                case NEXT -> 1;
+                default -> 0;
+            };
+            if (offset == 0) return null;
+            if (separator < 0) return new Navigation(offset, LEGACY_PAGE);
+            try
+            {
+                int page = Integer.parseInt(componentId, separator + 1, componentId.length(), 10);
+                return page < 0 ? null : new Navigation(offset, page);
+            } catch (NumberFormatException e)
+            {
+                return null;
+            }
+        }
+
+        public boolean matches(int savedPage)
+        {
+            return displayedPage == LEGACY_PAGE || displayedPage == savedPage;
+        }
+    }
+
     public static PageView render(Results results, User author, int page)
     {
         var entry = results.entries().get(page);
@@ -52,8 +87,8 @@ public final class UrbanDictionary
                 .addField("📌 Submission", field(submission + "*"), false)
                 .build();
         ActionRow buttons = ActionRow.of(
-                Button.primary("urban_previouspage", "Back").withEmoji(Emoji.fromUnicode("⬅️")).withDisabled(page == 0),
-                Button.primary("urban_nextpage", "Next").withEmoji(Emoji.fromUnicode("➡️"))
+                Button.primary(BACK + ":" + page, "Back").withEmoji(Emoji.fromUnicode("⬅️")).withDisabled(page == 0),
+                Button.primary(NEXT + ":" + page, "Next").withEmoji(Emoji.fromUnicode("➡️"))
                         .withDisabled(page == results.entries().size() - 1),
                 Button.danger("generic_dismiss", "Delete").withEmoji(Emoji.fromUnicode("🗑️")));
         return new PageView(embed, buttons);

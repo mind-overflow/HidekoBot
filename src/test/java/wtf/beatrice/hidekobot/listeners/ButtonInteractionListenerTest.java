@@ -87,15 +87,16 @@ class ButtonInteractionListenerTest
         }
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"urban_nextpage", "urban_nextpage:0"})
     @SuppressWarnings("unchecked")
-    void storageFailureAfterAckUsesTheHookInsteadOfClaimingTheControlExpired() throws Exception
+    void storageFailureAfterAckUsesTheHookInsteadOfClaimingTheControlExpired(String componentId) throws Exception
     {
         var executor = new CommandExecutor(1);
         var listener = listener(executor, new DatabaseSource(":memory:"));
         var event = TrackedButtonsTest.event("3");
         var callback = mock(MessageEditCallbackAction.class);
-        when(event.getComponentId()).thenReturn("urban_nextpage");
+        when(event.getComponentId()).thenReturn(componentId);
         when(event.deferEdit()).thenReturn(callback);
         var hook = mock(InteractionHook.class);
         var followUp = mock(WebhookMessageCreateAction.class, RETURNS_SELF);

@@ -1,6 +1,7 @@
 package wtf.beatrice.hidekobot.listeners;
 
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.requests.RestAction;
@@ -8,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.commands.base.CoinFlip;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary;
+import wtf.beatrice.hidekobot.commands.base.UrbanDictionary.Navigation;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
@@ -50,7 +52,7 @@ final class TrackedButtons
         });
     }
 
-    void changePage(ButtonInteractionEvent event, InteractionHook hook, int offset)
+    void changePage(ButtonInteractionEvent event, InteractionHook hook, Navigation navigation)
     {
         withAccess(event, hook, () -> {
             String id = event.getMessageId();
@@ -60,20 +62,43 @@ final class TrackedButtons
                 reply(hook, EXPIRED);
                 return;
             }
-            int next = state.page() + offset;
+            var results = new Results(state.term(), state.entries());
+            User user = event.getUser();
+            int current = state.page();
+            if (!navigation.matches(current))
+            {
+                // repair stale controls without applying their offset to a different page
+                showPage(hook, results, user, current);
+                reply(hook, "This page was out of date. I restored the saved page; click again to navigate.");
+                return;
+            }
+            int next = current + navigation.offset();
             if (next < 0 || next >= state.entries().size())
             {
                 reply(hook, "There is no page in that direction.");
                 return;
             }
-            var page = UrbanDictionary.render(new Results(state.term(), state.entries()), event.getUser(), next);
-            complete(hook.editOriginalComponents(page.buttons()).setEmbeds(page.embed()));
-            if (!messages.advanceUrbanPage(id, state.page(), next))
+            showPage(hook, results, user, next);
+            if (messages.advanceUrbanPage(id, current, next)) return;
+
+            LOGGER.warn("Could not save page for Urban Dictionary message {}", id);
+            try
             {
-                LOGGER.warn("Could not save page for Urban Dictionary message {}", id);
-                reply(hook, "I couldn't save that page. Run the command again.");
+                showPage(hook, results, user, current);
+            } catch (RuntimeException error)
+            {
+                LOGGER.warn("Could not restore Urban Dictionary message {} ({})", id, error.getClass().getSimpleName());
+                reply(hook, "I couldn't save or restore that page. Run the command again.");
+                return;
             }
+            reply(hook, "I couldn't save that page, so I restored the previous page. Please try again.");
         });
+    }
+
+    private static void showPage(InteractionHook hook, Results results, User user, int index)
+    {
+        var page = UrbanDictionary.render(results, user, index);
+        complete(hook.editOriginalComponents(page.buttons()).setEmbeds(page.embed()));
     }
 
     private void withAccess(ButtonInteractionEvent event, InteractionHook hook, Runnable action)
