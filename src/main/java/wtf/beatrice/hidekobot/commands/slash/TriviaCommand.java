@@ -10,6 +10,8 @@ import wtf.beatrice.hidekobot.objects.MessageResponse;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 import wtf.beatrice.hidekobot.util.CommandErrors;
 
+import java.util.function.Consumer;
+
 public class TriviaCommand extends SlashCommandImpl
 {
     private final Trivia trivia;
@@ -51,7 +53,7 @@ public class TriviaCommand extends SlashCommandImpl
         // if we got here, this might take a bit
         event.deferReply().queue();
         MessageResponse response = trivia.generateMainScreen();
-        var onFailure = CommandErrors.forInteraction("trivia", event);
+        Consumer<Throwable> onFailure = CommandErrors.forInteraction("trivia", event);
 
         if (response.content() != null)
         {

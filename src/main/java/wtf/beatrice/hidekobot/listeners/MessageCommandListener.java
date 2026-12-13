@@ -7,10 +7,12 @@ import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.commands.base.ModerationPolicy;
+import wtf.beatrice.hidekobot.listeners.PrefixCommandParser.Invocation;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
 import wtf.beatrice.hidekobot.util.CommandErrors;
 import wtf.beatrice.hidekobot.util.CommandExecutor;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 public class MessageCommandListener extends ListenerAdapter
@@ -29,7 +31,7 @@ public class MessageCommandListener extends ListenerAdapter
     {
         if (event.getAuthor().isBot() || event.isWebhookMessage()) return;
 
-        var invocation = PrefixCommandParser.parse(event.getMessage().getContentRaw());
+        Invocation invocation = PrefixCommandParser.parse(event.getMessage().getContentRaw());
         if (invocation == null) return;
         String label = invocation.label();
         if (label.isEmpty())
@@ -41,14 +43,14 @@ public class MessageCommandListener extends ListenerAdapter
 
         MessageCommand command = catalog.prefixCommand(label);
         if (command == null) return;
-        var onFailure = CommandErrors.forMessage(label, event.getMessage());
+        Consumer<Throwable> onFailure = CommandErrors.forMessage(label, event.getMessage());
         CommandErrors.run(() -> dispatch(event, invocation, command, label, onFailure), onFailure);
     }
 
     private void dispatch(MessageReceivedEvent event, PrefixCommandParser.Invocation invocation,
                           MessageCommand command, String label, Consumer<Throwable> onFailure)
     {
-        var permissions = command.getPermissions();
+        List<Permission> permissions = command.getPermissions();
         if (permissions != null)
         {
             for (Permission permission : permissions)

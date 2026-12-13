@@ -1,6 +1,7 @@
 package wtf.beatrice.hidekobot.listeners;
 
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.interactions.InteractionHook;
@@ -10,9 +11,12 @@ import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.commands.base.CoinFlip;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary.Navigation;
+import wtf.beatrice.hidekobot.commands.base.UrbanDictionary.PageView;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
+import wtf.beatrice.hidekobot.datasources.DatabaseSource.UrbanState;
 import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
+import wtf.beatrice.hidekobot.util.MessageInteractionGuard.Lease;
 
 import java.util.concurrent.TimeUnit;
 
@@ -38,7 +42,7 @@ final class TrackedButtons
                 reply(hook, "I couldn't continue this flip. Run the command again.");
                 return;
             }
-            var next = complete(hook.sendMessage(CoinFlip.genRandom()).addComponents(ActionRow.of(CoinFlip.getReflipButton())));
+            Message next = complete(hook.sendMessage(CoinFlip.genRandom()).addComponents(ActionRow.of(CoinFlip.getReflipButton())));
             if (!messages.trackInteraction(next, event.getUser()))
                 complete(next.editMessageComponents(next.getComponentTree().asDisabled()));
         });
@@ -56,13 +60,13 @@ final class TrackedButtons
     {
         withAccess(event, hook, () -> {
             String id = event.getMessageId();
-            var state = messages.getUrbanState(id);
+            UrbanState state = messages.getUrbanState(id);
             if (state == null || state.page() < 0 || state.page() >= state.entries().size())
             {
                 reply(hook, EXPIRED);
                 return;
             }
-            var results = new Results(state.term(), state.entries());
+            Results results = new Results(state.term(), state.entries());
             User user = event.getUser();
             int current = state.page();
             if (!navigation.matches(current))
@@ -97,14 +101,14 @@ final class TrackedButtons
 
     private static void showPage(InteractionHook hook, Results results, User user, int index)
     {
-        var page = UrbanDictionary.render(results, user, index);
+        PageView page = UrbanDictionary.render(results, user, index);
         complete(hook.editOriginalComponents(page.buttons()).setEmbeds(page.embed()));
     }
 
     private void withAccess(ButtonInteractionEvent event, InteractionHook hook, Runnable action)
     {
         String id = event.getMessageId();
-        try (var lease = MessageInteractionGuard.tryAcquire(id))
+        try (Lease lease = MessageInteractionGuard.tryAcquire(id))
         {
             if (lease == null)
             {

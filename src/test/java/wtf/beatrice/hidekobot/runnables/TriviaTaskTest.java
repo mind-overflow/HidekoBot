@@ -1,6 +1,7 @@
 package wtf.beatrice.hidekobot.runnables;
 
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
@@ -35,16 +36,16 @@ class TriviaTaskTest
     @Test
     void anOutstandingDiscordRequestDoesNotBlockAnotherChannelOrTheSharedTimer() throws Exception
     {
-        var timer = Executors.newSingleThreadScheduledExecutor();
-        var slow = mock(MessageChannel.class);
-        var fast = mock(MessageChannel.class);
-        var slowStarted = new CountDownLatch(1);
-        var markers = new CountDownLatch(2);
-        var slowSend = mock(MessageCreateAction.class, RETURNS_SELF);
-        var outstanding = new CompletableFuture<Message>();
+        ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+        MessageChannel slow = mock(MessageChannel.class);
+        MessageChannel fast = mock(MessageChannel.class);
+        CountDownLatch slowStarted = new CountDownLatch(1);
+        CountDownLatch markers = new CountDownLatch(2);
+        MessageCreateAction slowSend = mock(MessageCreateAction.class, RETURNS_SELF);
+        CompletableFuture<Message> outstanding = new CompletableFuture<>();
         when(slow.sendMessageEmbeds(any(MessageEmbed.class))).thenReturn(slowSend);
         when(slowSend.submit()).thenAnswer(invocation -> { slowStarted.countDown(); return outstanding; });
-        var fastSend = post(CompletableFuture.completedFuture(message("fast")));
+        MessageCreateAction fastSend = post(CompletableFuture.completedFuture(message("fast")));
         when(fast.sendMessageEmbeds(any(MessageEmbed.class))).thenReturn(fastSend);
 
         try
@@ -67,20 +68,20 @@ class TriviaTaskTest
     @SuppressWarnings("unchecked")
     void aDeletedQuestionDoesNotStopTheNextRound()
     {
-        var channel = mock(MessageChannel.class);
-        var timer = mock(ScheduledExecutorService.class);
-        var first = message("first");
-        var next = message("second");
-        var reveal = new CompletableFuture<Message>();
-        var revealAction = post(reveal);
-        var firstAction = post(CompletableFuture.completedFuture(first));
-        var secondAction = post(CompletableFuture.completedFuture(next));
+        MessageChannel channel = mock(MessageChannel.class);
+        ScheduledExecutorService timer = mock(ScheduledExecutorService.class);
+        Message first = message("first");
+        Message next = message("second");
+        CompletableFuture<Message> reveal = new CompletableFuture<>();
+        MessageCreateAction revealAction = post(reveal);
+        MessageCreateAction firstAction = post(CompletableFuture.completedFuture(first));
+        MessageCreateAction secondAction = post(CompletableFuture.completedFuture(next));
         when(first.reply(anyString())).thenReturn(revealAction);
         when(channel.sendMessageEmbeds(any(MessageEmbed.class))).thenReturn(firstAction, secondAction);
-        var session = new TriviaSession();
-        var finish = mock(Runnable.class);
+        TriviaSession session = new TriviaSession();
+        Runnable finish = mock(Runnable.class);
         Consumer<String> expire = mock(Consumer.class);
-        var task = task(channel, session, timer, message -> { }, expire, finish);
+        TriviaTask task = task(channel, session, timer, message -> { }, expire, finish);
         long player = 42L;
 
         task.run();
@@ -89,7 +90,7 @@ class TriviaTaskTest
         task.run();
         verify(expire).accept("first");
         assertEquals(TriviaSession.Answer.INACTIVE, session.answer("first", player, firstChoice));
-        var deleted = mock(ErrorResponseException.class);
+        ErrorResponseException deleted = mock(ErrorResponseException.class);
         when(deleted.getErrorResponse()).thenReturn(ErrorResponse.UNKNOWN_MESSAGE);
         reveal.completeExceptionally(deleted);
 
@@ -102,10 +103,10 @@ class TriviaTaskTest
     @Test
     void aFailedQuestionPostClosesTheSessionWithoutSchedulingMoreRounds()
     {
-        var channel = mock(MessageChannel.class);
-        var timer = mock(ScheduledExecutorService.class);
-        var finish = mock(Runnable.class);
-        var failedAction = post(CompletableFuture.failedFuture(new IllegalStateException("test Discord error")));
+        MessageChannel channel = mock(MessageChannel.class);
+        ScheduledExecutorService timer = mock(ScheduledExecutorService.class);
+        Runnable finish = mock(Runnable.class);
+        MessageCreateAction failedAction = post(CompletableFuture.failedFuture(new IllegalStateException("test Discord error")));
         when(channel.sendMessageEmbeds(any(MessageEmbed.class))).thenReturn(failedAction);
         task(channel, new TriviaSession(), timer, message -> { }, id -> { }, finish).run();
         verify(finish).run();
@@ -120,18 +121,18 @@ class TriviaTaskTest
 
     private static Message message(String id)
     {
-        var message = mock(Message.class);
+        Message message = mock(Message.class);
         when(message.getId()).thenReturn(id);
         return message;
     }
 
     private static String sentChoice(MessageCreateAction action, String label)
     {
-        var row = ArgumentCaptor.forClass(ActionRow.class);
+        ArgumentCaptor<ActionRow> row = ArgumentCaptor.forClass(ActionRow.class);
         verify(action).setComponents(row.capture());
-        var buttons = row.getValue().getButtons();
+        List<Button> buttons = row.getValue().getButtons();
         assertEquals(4, buttons.stream().map(button -> button.getCustomId()).distinct().count());
-        for (var button : buttons)
+        for (Button button : buttons)
         {
             String id = button.getCustomId();
             assertTrue(id.startsWith(TriviaRound.CHOICE_PREFIX));
@@ -142,7 +143,7 @@ class TriviaTaskTest
 
     private static MessageCreateAction post(CompletableFuture<Message> future)
     {
-        var action = mock(MessageCreateAction.class, RETURNS_SELF);
+        MessageCreateAction action = mock(MessageCreateAction.class, RETURNS_SELF);
         when(action.submit()).thenReturn(future);
         return action;
     }

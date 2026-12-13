@@ -10,6 +10,7 @@ import wtf.beatrice.hidekobot.util.RandomUtil;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntUnaryOperator;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class DiceRoll
@@ -79,7 +80,7 @@ public final class DiceRoll
         boolean pending = false;
         for (String token : args)
         {
-            var die = DIE.matcher(token);
+            Matcher die = DIE.matcher(token);
             if (die.matches())
             {
                 if (pending) total = add(groups, sides, 1, total);

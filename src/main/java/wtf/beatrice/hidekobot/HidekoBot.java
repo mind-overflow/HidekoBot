@@ -94,7 +94,7 @@ public class HidekoBot
         String botUserId = jda.getSelfUser().getId();
         Cache.setBotApplicationId(botUserId);
         Cache.setVerbose(Arrays.asList(args).contains("verbose"));
-        var discord = registerListeners(jda, database, prefixCommandsEnabled);
+        DiscordRuntime discord = registerListeners(jda, database, prefixCommandsEnabled);
         CommandUtil.updateSlashCommands(jda, discord.catalog(), Arrays.asList(args).contains("refresh"));
         String helpHint = prefixCommandsEnabled ? Cache.getBotPrefix() + " help" : "/help";
         startTasks(discord.expiry(), new StatusUpdateTask(jda, helpHint));
@@ -140,7 +140,7 @@ public class HidekoBot
 
     static EnumSet<GatewayIntent> gatewayIntents(boolean prefixCommandsEnabled)
     {
-        var intents = GatewayIntent.getIntents(GatewayIntent.DEFAULT);
+        EnumSet<GatewayIntent> intents = GatewayIntent.getIntents(GatewayIntent.DEFAULT);
         intents.add(GatewayIntent.GUILD_MESSAGES);
         intents.add(GatewayIntent.DIRECT_MESSAGES);
         if (prefixCommandsEnabled) intents.add(GatewayIntent.MESSAGE_CONTENT);
@@ -150,10 +150,10 @@ public class HidekoBot
 
     static DiscordRuntime registerListeners(JDA api, DatabaseSource messages, boolean prefixCommandsEnabled)
     {
-        var expiry = new ExpiredMessageTask(messages, api);
-        var trivia = new Trivia(new OpenTriviaClient(), Cache.getTaskScheduler(), messages,
+        ExpiredMessageTask expiry = new ExpiredMessageTask(messages, api);
+        Trivia trivia = new Trivia(new OpenTriviaClient(), Cache.getTaskScheduler(), messages,
                 expiry::expireNow, Cache.getBotColor());
-        var catalog = CommandCatalog.forBot(trivia, prefixCommandsEnabled);
+        CommandCatalog catalog = CommandCatalog.forBot(trivia, prefixCommandsEnabled);
         if (!catalog.prefixCommands().isEmpty()) api.addEventListener(new MessageCommandListener(catalog, COMMANDS));
         api.addEventListener(new SlashCommandListener(catalog, COMMANDS),
                 new SlashCommandCompletionListener(catalog), new ButtonInteractionListener(COMMANDS, trivia, messages),

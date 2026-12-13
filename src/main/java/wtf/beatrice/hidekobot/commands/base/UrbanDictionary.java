@@ -10,6 +10,7 @@ import net.dv8tion.jda.api.entities.emoji.Emoji;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Failure;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
+import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.util.LinkedList;
 import java.util.List;
@@ -76,7 +77,7 @@ public final class UrbanDictionary
 
     public static PageView render(Results results, User author, int page)
     {
-        var entry = results.entries().get(page);
+        UrbanDefinition entry = results.entries().get(page);
         String submission = "*Entry " + (page + 1) + " | Sent by " + entry.author().strip();
         if (!entry.date().isBlank()) submission += " on " + entry.date().strip();
         MessageEmbed embed = new EmbedBuilder().setColor(Cache.getBotColor())

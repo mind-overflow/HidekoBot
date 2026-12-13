@@ -13,8 +13,8 @@ public final class TriviaRound
 
     public TriviaRound(TriviaQuestion question)
     {
-        var correct = choice(question.correctAnswer());
-        var options = new ArrayList<Choice>();
+        Choice correct = choice(question.correctAnswer());
+        ArrayList<Choice> options = new ArrayList<>();
         options.add(correct);
         question.wrongAnswers().forEach(text -> options.add(choice(text)));
         Collections.shuffle(options);

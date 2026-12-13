@@ -10,6 +10,7 @@ import wtf.beatrice.hidekobot.objects.commands.SlashArgumentsCompleter;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 
 import java.util.HashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -28,8 +29,8 @@ public final class CommandCatalog
     public static CommandCatalog forBot(Trivia trivia, boolean prefixCommandsEnabled)
     {
         return new CommandCatalog(catalog -> {
-            var avatar = new AvatarCommand();
-            var banner = new BannerCommand();
+            AvatarCommand avatar = new AvatarCommand();
+            BannerCommand banner = new BannerCommand();
             return new Definitions(List.of(avatar, new BanCommand(), banner, new BotInfoCommand(catalog), new ClearCommand(),
                     new CoinFlipCommand(), new DiceRollCommand(), new DieCommand(), new HelpCommand(catalog), new InviteCommand(),
                     new KickCommand(), new LoveCalculatorCommand(), new MagicBallCommand(), new PingCommand(),
@@ -63,18 +64,18 @@ public final class CommandCatalog
     private CommandCatalog(Function<CommandCatalog, Definitions> factory)
     {
         // catalog-aware handlers retain the reference but only read it after startup registers the listeners
-        var definitions = factory.apply(this);
+        Definitions definitions = factory.apply(this);
         Map<String, SlashCommand> slash = new TreeMap<>();
-        for (var command : definitions.slash())
+        for (SlashCommand command : definitions.slash())
             addUnique(slash, command.getCommandName(), command, "slash command");
         slashCommands = List.copyOf(slash.values());
         slashByName = Map.copyOf(slash);
 
         Map<String, MessageCommand> primary = new TreeMap<>();
         Map<String, MessageCommand> aliases = new HashMap<>();
-        for (var command : definitions.prefix())
+        for (MessageCommand command : definitions.prefix())
         {
-            var labels = command.getCommandLabels();
+            LinkedList<String> labels = command.getCommandLabels();
             if (labels.isEmpty()) throw new IllegalArgumentException("Prefix command requires a primary label");
             for (String label : labels) addUnique(aliases, normalize(label), command, "prefix alias");
             primary.put(normalize(labels.getFirst()), command);
@@ -83,7 +84,7 @@ public final class CommandCatalog
         prefixByAlias = Map.copyOf(aliases);
 
         Map<String, SlashArgumentsCompleter> completion = new TreeMap<>();
-        for (var completer : definitions.completers())
+        for (SlashArgumentsCompleter completer : definitions.completers())
         {
             String name = completer.getCommand().getCommandName();
             if (slash.get(name) != completer.getCommand())

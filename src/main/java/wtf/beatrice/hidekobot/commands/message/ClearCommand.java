@@ -2,6 +2,7 @@ package wtf.beatrice.hidekobot.commands.message;
 
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.jetbrains.annotations.NotNull;
@@ -86,7 +87,7 @@ public class ClearCommand implements MessageCommand
             return;
         }
 
-        var progress = event.getMessage().reply("🚧 Clearing...").complete();
+        Message progress = event.getMessage().reply("🚧 Clearing...").complete();
         ClearChat.Result result = ClearChat.delete(amount, event.getMessageIdLong(), channel);
         progress.editMessage(result.summary()).setComponents(ActionRow.of(ClearChat.getDismissButton())).queue(message -> {
             Cache.getDatabaseSource().trackInteraction(message, event.getAuthor());

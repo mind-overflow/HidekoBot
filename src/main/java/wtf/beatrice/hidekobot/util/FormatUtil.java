@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalUnit;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class FormatUtil
@@ -100,7 +101,7 @@ public class FormatUtil
     {
         if (duration == null || duration.isBlank() || duration.length() > 64) return null;
         String input = duration.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
-        var parts = DURATION_PART.matcher(input);
+        Matcher parts = DURATION_PART.matcher(input);
         int offset = 0;
         Duration total = Duration.ZERO;
         while (parts.find())

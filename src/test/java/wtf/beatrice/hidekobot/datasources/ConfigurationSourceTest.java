@@ -35,7 +35,7 @@ class ConfigurationSourceTest
     {
         Path file = directory.resolve("config.yml");
         Files.writeString(file, "prefix-commands-enabled: " + enabled + "\n");
-        var source = new ConfigurationSource(file);
+        ConfigurationSource source = new ConfigurationSource(file);
         assertFalse(source.initConfig());
         assertEquals(enabled, source.prefixCommandsEnabled());
     }
@@ -47,7 +47,7 @@ class ConfigurationSourceTest
     {
         Path file = directory.resolve("config.yml");
         Files.writeString(file, original);
-        var error = assertThrows(IOException.class, () -> new ConfigurationSource(file).initConfig());
+        IOException error = assertThrows(IOException.class, () -> new ConfigurationSource(file).initConfig());
         assertFalse(error.getMessage().contains("test-marker"));
         assertEquals(original, Files.readString(file));
     }

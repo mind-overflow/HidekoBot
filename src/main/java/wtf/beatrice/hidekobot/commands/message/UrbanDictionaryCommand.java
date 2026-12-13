@@ -5,6 +5,7 @@ import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary;
+import wtf.beatrice.hidekobot.commands.base.UrbanDictionary.PageView;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
@@ -82,7 +83,7 @@ public class UrbanDictionaryCommand implements MessageCommand
         {
             case UrbanDictionarySearch.Failure failure -> event.getMessage().reply(UrbanDictionary.getSearchError(failure)).queue();
             case UrbanDictionarySearch.Results results -> {
-                var page = UrbanDictionary.render(results, event.getAuthor(), 0);
+                PageView page = UrbanDictionary.render(results, event.getAuthor(), 0);
                 event.getChannel().sendMessageEmbeds(page.embed()).addComponents(page.buttons()).queue(message ->
                         UrbanDictionary.track(message, event.getAuthor(), results));
             }

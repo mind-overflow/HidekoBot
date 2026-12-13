@@ -1,5 +1,7 @@
 package wtf.beatrice.hidekobot.listeners;
 
+import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.requests.restaction.WebhookMessageCreateAction;
 import net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackAction;
@@ -30,24 +32,24 @@ class ButtonInteractionListenerTest
     @SuppressWarnings("unchecked")
     void acknowledgesBeforeLookupAndHandlesWorkerSaturationPrivately() throws Exception
     {
-        var executor = new CommandExecutor(1);
-        var database = mock(DatabaseSource.class);
-        var listener = listener(executor, database);
-        var started = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
-        var finished = new CountDownLatch(1);
+        CommandExecutor executor = new CommandExecutor(1);
+        DatabaseSource database = mock(DatabaseSource.class);
+        ButtonInteractionListener listener = listener(executor, database);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch finished = new CountDownLatch(1);
         when(database.checkInteractionAccess("42", "1")).thenAnswer(call -> {
             assertTrue(Thread.currentThread().isVirtual());
             started.countDown();
             assertTrue(release.await(5, TimeUnit.SECONDS));
             return EXPIRED;
         });
-        var event = TrackedButtonsTest.event("1");
-        var callback = mock(MessageEditCallbackAction.class);
+        ButtonInteractionEvent event = TrackedButtonsTest.event("1");
+        MessageEditCallbackAction callback = mock(MessageEditCallbackAction.class);
         when(event.getComponentId()).thenReturn("generic_dismiss");
         when(event.deferEdit()).thenReturn(callback);
-        var hook = mock(InteractionHook.class);
-        var reply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
+        InteractionHook hook = mock(InteractionHook.class);
+        WebhookMessageCreateAction<Message> reply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
         when(hook.sendMessage(contains("expired"))).thenReturn(reply);
         doAnswer(call -> { finished.countDown(); return null; }).when(reply).queue();
 
@@ -60,12 +62,12 @@ class ButtonInteractionListenerTest
             onAck.getValue().accept(hook);
             assertTrue(started.await(5, TimeUnit.SECONDS));
 
-            var busyHook = mock(InteractionHook.class);
-            var busyReply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
+            InteractionHook busyHook = mock(InteractionHook.class);
+            WebhookMessageCreateAction<Message> busyReply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
             when(busyHook.sendMessage(CommandErrors.BUSY)).thenReturn(busyReply);
-            var other = TrackedButtonsTest.event("2");
+            ButtonInteractionEvent other = TrackedButtonsTest.event("2");
             when(other.getComponentId()).thenReturn("coinflip_reflip");
-            var otherAck = mock(MessageEditCallbackAction.class);
+            MessageEditCallbackAction otherAck = mock(MessageEditCallbackAction.class);
             when(other.deferEdit()).thenReturn(otherAck);
             listener.onButtonInteraction(other);
             verify(otherAck).queue(onAck.capture(), any());
@@ -92,15 +94,15 @@ class ButtonInteractionListenerTest
     @SuppressWarnings("unchecked")
     void storageFailureAfterAckUsesTheHookInsteadOfClaimingTheControlExpired(String componentId) throws Exception
     {
-        var executor = new CommandExecutor(1);
-        var listener = listener(executor, new DatabaseSource(":memory:"));
-        var event = TrackedButtonsTest.event("3");
-        var callback = mock(MessageEditCallbackAction.class);
+        CommandExecutor executor = new CommandExecutor(1);
+        ButtonInteractionListener listener = listener(executor, new DatabaseSource(":memory:"));
+        ButtonInteractionEvent event = TrackedButtonsTest.event("3");
+        MessageEditCallbackAction callback = mock(MessageEditCallbackAction.class);
         when(event.getComponentId()).thenReturn(componentId);
         when(event.deferEdit()).thenReturn(callback);
-        var hook = mock(InteractionHook.class);
-        var followUp = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
-        var sent = new CountDownLatch(1);
+        InteractionHook hook = mock(InteractionHook.class);
+        WebhookMessageCreateAction<Message> followUp = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
+        CountDownLatch sent = new CountDownLatch(1);
         when(hook.sendMessage(contains("temporarily unavailable"))).thenReturn(followUp);
         doAnswer(call -> { sent.countDown(); return null; }).when(followUp).queue(any(), any());
 
@@ -124,14 +126,14 @@ class ButtonInteractionListenerTest
     @ValueSource(strings = {"trivia_correct", "trivia_wrong_2", "trivia_choice:fe2eb0d4-c325-4ed8-b12f-ea1734a02fe2"})
     void expiredTriviaButtonsStillReceiveAnEphemeralAcknowledgement(String componentId)
     {
-        var executor = new CommandExecutor(1);
-        var database = mock(DatabaseSource.class);
+        CommandExecutor executor = new CommandExecutor(1);
+        DatabaseSource database = mock(DatabaseSource.class);
         try
         {
-            var event = TrackedButtonsTest.event("4");
+            ButtonInteractionEvent event = TrackedButtonsTest.event("4");
             when(event.getComponentId()).thenReturn(componentId);
             when(event.getChannelId()).thenReturn("200");
-            var reply = mock(ReplyCallbackAction.class, RETURNS_SELF);
+            ReplyCallbackAction reply = mock(ReplyCallbackAction.class, RETURNS_SELF);
             when(event.reply(contains("no longer active"))).thenReturn(reply);
 
             listener(executor, database).onButtonInteraction(event);
@@ -147,7 +149,7 @@ class ButtonInteractionListenerTest
 
     private static ButtonInteractionListener listener(CommandExecutor executor, DatabaseSource database)
     {
-        var trivia = new Trivia(new OpenTriviaClient(), mock(ScheduledExecutorService.class), database, id -> { }, Color.PINK);
+        Trivia trivia = new Trivia(new OpenTriviaClient(), mock(ScheduledExecutorService.class), database, id -> { }, Color.PINK);
         return new ButtonInteractionListener(executor, trivia, database);
     }
 }

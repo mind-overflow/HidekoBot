@@ -22,7 +22,7 @@ final class DeferredComponents
     void dispatch(String operation, IMessageEditCallback event, Consumer<InteractionHook> action)
     {
         event.deferEdit().queue(hook -> {
-            var onFailure = CommandErrors.forDeferredInteraction(operation, hook);
+            Consumer<Throwable> onFailure = CommandErrors.forDeferredInteraction(operation, hook);
             CommandErrors.run(() -> {
                 if (!executor.tryExecute(operation, () -> CommandErrors.run(() -> action.accept(hook), onFailure)))
                     hook.sendMessage(CommandErrors.BUSY).setEphemeral(true).queue();

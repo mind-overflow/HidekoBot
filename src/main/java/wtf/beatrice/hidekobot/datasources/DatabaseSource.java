@@ -74,7 +74,7 @@ public class DatabaseSource
         try
         {
             int version;
-            try (var statement = connection.createStatement(); var row = statement.executeQuery("PRAGMA user_version"))
+            try (Statement statement = connection.createStatement(); ResultSet row = statement.executeQuery("PRAGMA user_version"))
             {
                 if (!row.next()) return false;
                 version = row.getInt(1);
@@ -84,7 +84,7 @@ public class DatabaseSource
 
             connection.setAutoCommit(false);
             boolean restoreAutoCommit = true;
-            try (var statement = connection.createStatement())
+            try (Statement statement = connection.createStatement())
             {
                 statement.executeUpdate("""
                         CREATE TABLE tracked_interactions (
@@ -159,11 +159,11 @@ public class DatabaseSource
 
     public synchronized List<String> getDueMessageIds(Instant cutoff, int limit)
     {
-        var result = read("""
+        ArrayList<String> result = read("""
                 SELECT message_id FROM tracked_interactions
                 WHERE cleanup_at <= ? ORDER BY cleanup_at, rowid LIMIT ?
                 """, rows -> {
-            var ids = new ArrayList<String>();
+            ArrayList<String> ids = new ArrayList<>();
             while (rows.next()) ids.add(rows.getString("message_id"));
             return ids;
         }, cutoff.toEpochMilli(), limit);

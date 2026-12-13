@@ -12,9 +12,11 @@ import net.dv8tion.jda.api.requests.ErrorResponse;
 import net.dv8tion.jda.api.requests.RestAction;
 import net.dv8tion.jda.api.requests.restaction.MessageEditAction;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource.PendingInteraction;
 import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
+import wtf.beatrice.hidekobot.util.MessageInteractionGuard.Lease;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -40,7 +42,7 @@ class ExpiredMessageTaskTest
     @Test
     void staleCleanupCannotDisableARefreshedOrBusyMessage()
     {
-        try (var lease = MessageInteractionGuard.tryAcquire(ID))
+        try (Lease lease = MessageInteractionGuard.tryAcquire(ID))
         {
             assertNotNull(lease);
             task.disable(ID, START, false);
@@ -55,10 +57,10 @@ class ExpiredMessageTaskTest
     @Test
     void retainsExpiredMessageAfterEditFailureAndRetriesAfterBackoff()
     {
-        var lookup = connectedChannel();
-        var message = mock(Message.class);
-        var edit = mock(MessageEditAction.class, RETURNS_SELF);
-        var tree = MessageComponentTree.of(ActionRow.of(Button.primary("test", "Test")));
+        RestAction<Message> lookup = connectedChannel();
+        Message message = mock(Message.class);
+        MessageEditAction edit = mock(MessageEditAction.class, RETURNS_SELF);
+        MessageComponentTree tree = MessageComponentTree.of(ActionRow.of(Button.primary("test", "Test")));
         when(message.getComponents()).thenReturn(tree.getComponents());
         when(message.getComponentTree()).thenReturn(tree);
         when(message.editMessageComponents(any(MessageComponentTree.class))).thenReturn(edit);
@@ -81,8 +83,8 @@ class ExpiredMessageTaskTest
     @Test
     void missingMessageFinishesWithoutRetry()
     {
-        var lookup = connectedChannel();
-        var missing = mock(ErrorResponseException.class);
+        RestAction<Message> lookup = connectedChannel();
+        ErrorResponseException missing = mock(ErrorResponseException.class);
         when(missing.getErrorResponse()).thenReturn(ErrorResponse.UNKNOWN_MESSAGE);
         when(lookup.submit()).thenReturn(CompletableFuture.failedFuture(missing));
 
@@ -96,7 +98,7 @@ class ExpiredMessageTaskTest
     @Test
     void aTemporarilyUnavailableGuildKeepsItsCleanupRow()
     {
-        var lookup = connectedChannel();
+        RestAction<Message> lookup = connectedChannel();
         when(api.getGuildById("1")).thenReturn(null);
         when(api.isUnavailable(1L)).thenReturn(true);
 
@@ -110,12 +112,12 @@ class ExpiredMessageTaskTest
     @Test
     void forcedExpiryInvalidatesButtonBeforeNetworkAndStopsAfterThreeRetries()
     {
-        var lookup = connectedChannel();
+        RestAction<Message> lookup = connectedChannel();
         pending = state(START.plusSeconds(30));
         when(lookup.submit()).thenReturn(CompletableFuture.failedFuture(new TimeoutException()));
 
         task.expireNow(ID);
-        var order = inOrder(db, lookup);
+        InOrder order = inOrder(db, lookup);
         order.verify(db).expireNow(ID, START);
         order.verify(lookup).submit();
         for (long delay : List.of(5L, 15L))
@@ -136,8 +138,8 @@ class ExpiredMessageTaskTest
     @SuppressWarnings("unchecked")
     private RestAction<Message> connectedChannel()
     {
-        var guild = mock(Guild.class);
-        var channel = mock(GuildMessageChannel.class);
+        Guild guild = mock(Guild.class);
+        GuildMessageChannel channel = mock(GuildMessageChannel.class);
         RestAction<Message> lookup = mock(RestAction.class, RETURNS_SELF);
         when(api.getGuildById("1")).thenReturn(guild);
         when(guild.getChannelById(GuildMessageChannel.class, "2")).thenReturn(channel);

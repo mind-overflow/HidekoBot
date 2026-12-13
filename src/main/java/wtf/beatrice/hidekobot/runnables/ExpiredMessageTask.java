@@ -1,7 +1,9 @@
 package wtf.beatrice.hidekobot.runnables;
 
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.channel.concrete.PrivateChannel;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.exceptions.PermissionException;
@@ -11,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource.PendingInteraction;
 import wtf.beatrice.hidekobot.util.MessageInteractionGuard;
+import wtf.beatrice.hidekobot.util.MessageInteractionGuard.Lease;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -56,14 +59,14 @@ public final class ExpiredMessageTask implements Runnable
 
     void disable(String id, Instant cutoff, boolean force)
     {
-        var lease = MessageInteractionGuard.tryAcquire(id);
+        Lease lease = MessageInteractionGuard.tryAcquire(id);
         if (lease == null) return;
         boolean queued = false;
         int failures = 0;
         try
         {
             // Re-read under the same lease used by pagination, which can extend the deadline.
-            var pending = messages.getPendingInteraction(id);
+            PendingInteraction pending = messages.getPendingInteraction(id);
             if (pending == null) return;
             if (pending.isExpired(cutoff))
             {
@@ -71,7 +74,7 @@ public final class ExpiredMessageTask implements Runnable
                 failures = pending.cleanupAttempts();
             } else if (!force || !messages.expireNow(id, cutoff)) return;
 
-            var lookup = retrieve(id, pending);
+            RestAction<Message> lookup = retrieve(id, pending);
             if (lookup == null)
             {
                 finish(id, failures, null, lease);
@@ -97,15 +100,15 @@ public final class ExpiredMessageTask implements Runnable
     {
         if (pending.guildId() == null)
         {
-            var cached = api.getPrivateChannelById(pending.channelId());
+            PrivateChannel cached = api.getPrivateChannelById(pending.channelId());
             if (cached != null) return cached.retrieveMessageById(id);
             return pending.ownerId() == null ? null : api.openPrivateChannelById(pending.ownerId())
                     .flatMap(channel -> channel.retrieveMessageById(id));
         }
-        var guild = api.getGuildById(pending.guildId());
+        Guild guild = api.getGuildById(pending.guildId());
         if (guild == null && api.isUnavailable(Long.parseUnsignedLong(pending.guildId())))
             throw new IllegalStateException("Guild temporarily unavailable");
-        var channel = guild == null ? null : guild.getChannelById(GuildMessageChannel.class, pending.channelId());
+        GuildMessageChannel channel = guild == null ? null : guild.getChannelById(GuildMessageChannel.class, pending.channelId());
         return channel == null || channel.isDetached() || channel.isObfuscated() ? null : channel.retrieveMessageById(id);
     }
 
@@ -133,7 +136,7 @@ public final class ExpiredMessageTask implements Runnable
 
     private static boolean isPermanent(Throwable error)
     {
-        var cause = unwrap(error);
+        Throwable cause = unwrap(error);
         if (cause instanceof PermissionException) return true;
         if (!(cause instanceof ErrorResponseException discord)) return false;
         return switch (discord.getErrorResponse())

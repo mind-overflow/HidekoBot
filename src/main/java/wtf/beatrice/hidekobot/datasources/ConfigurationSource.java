@@ -6,6 +6,8 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,7 +37,7 @@ public class ConfigurationSource
 
             DumperOptions options = new DumperOptions();
             options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-            try (var writer = Files.newBufferedWriter(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE))
+            try (BufferedWriter writer = Files.newBufferedWriter(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE))
             {
                 new Yaml(options).dump(defaults, writer);
             }
@@ -45,7 +47,7 @@ public class ConfigurationSource
         LoaderOptions options = new LoaderOptions();
         options.setAllowDuplicateKeys(false);
         Object document;
-        try (var reader = Files.newBufferedReader(path))
+        try (BufferedReader reader = Files.newBufferedReader(path))
         {
             document = new Yaml(new SafeConstructor(options)).load(reader);
         } catch (YAMLException e)

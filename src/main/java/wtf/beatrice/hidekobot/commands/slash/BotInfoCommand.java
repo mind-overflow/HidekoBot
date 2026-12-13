@@ -9,6 +9,8 @@ import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.commands.base.BotInfo;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 
+import java.util.List;
+
 public class BotInfoCommand extends SlashCommandImpl
 {
     private final CommandCatalog catalog;
@@ -30,7 +32,7 @@ public class BotInfoCommand extends SlashCommandImpl
         // defer reply because this might take a moment
         event.deferReply().queue();
 
-        var names = catalog.slashCommands().stream().map(command -> "/" + command.getCommandName()).toList();
+        List<String> names = catalog.slashCommands().stream().map(command -> "/" + command.getCommandName()).toList();
         MessageEmbed embed = BotInfo.generateEmbed(catalog, names, event.getJDA().getSelfUser().getEffectiveAvatarUrl());
         event.getHook().editOriginalEmbeds(embed).queue();
     }

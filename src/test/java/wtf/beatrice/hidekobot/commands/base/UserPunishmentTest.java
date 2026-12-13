@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import wtf.beatrice.hidekobot.commands.base.UserPunishment.Arguments;
 
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -42,17 +43,17 @@ class UserPunishmentTest
     @SuppressWarnings("unchecked")
     void slashBanPassesTheWholeReasonInAnAttachedGuildEvenIfTheChannelIsDetached(boolean detached)
     {
-        var event = mock(SlashCommandInteractionEvent.class);
-        var guild = mock(Guild.class);
-        var moderator = mock(Member.class);
-        var moderatorUser = mock(User.class);
-        var bot = mock(SelfMember.class);
-        var target = mock(User.class);
-        var targetMember = mock(Member.class);
-        var channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
-        var reply = mock(ReplyCallbackAction.class);
-        var hook = mock(InteractionHook.class);
-        var action = mock(AuditableRestAction.class);
+        SlashCommandInteractionEvent event = mock(SlashCommandInteractionEvent.class);
+        Guild guild = mock(Guild.class);
+        Member moderator = mock(Member.class);
+        User moderatorUser = mock(User.class);
+        SelfMember bot = mock(SelfMember.class);
+        User target = mock(User.class);
+        Member targetMember = mock(Member.class);
+        TextChannel channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
+        ReplyCallbackAction reply = mock(ReplyCallbackAction.class);
+        InteractionHook hook = mock(InteractionHook.class);
+        AuditableRestAction<Void> action = mock(AuditableRestAction.class);
         CacheRestAction<Member> lookup = mock(CacheRestAction.class);
 
         when(event.getChannel()).thenReturn((MessageChannelUnion) channel);
@@ -89,7 +90,7 @@ class UserPunishmentTest
     @Test
     void parsesTheDurationSeparatelyAndHandlesMissingArguments()
     {
-        var args = UserPunishment.Arguments.fromPrefix(TIMEOUT, new String[]{"<@!123>", "10m", "Spam"});
+        Arguments args = UserPunishment.Arguments.fromPrefix(TIMEOUT, new String[]{"<@!123>", "10m", "Spam"});
         assertEquals("10m", args.duration());
         assertEquals("Spam", args.reason());
         assertNull(UserPunishment.Arguments.fromPrefix(TIMEOUT, new String[]{"<@123>"}).duration());

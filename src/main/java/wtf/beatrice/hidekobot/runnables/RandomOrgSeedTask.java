@@ -3,6 +3,7 @@ package wtf.beatrice.hidekobot.runnables;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.integrations.RandomOrgClient;
+import wtf.beatrice.hidekobot.integrations.RandomOrgClient.Seed;
 import wtf.beatrice.hidekobot.util.RandomUtil;
 
 import java.io.IOException;
@@ -25,7 +26,7 @@ public final class RandomOrgSeedTask implements Runnable
         if (nextAllowedRequest != null && nextAllowedRequest - System.nanoTime() > 0) return;
         try
         {
-            var seed = client.requestSeed();
+            Seed seed = client.requestSeed();
             nextAllowedRequest = System.nanoTime() + seed.advisoryDelay().toNanos();
             RandomUtil.addRandomOrgSeed(seed.bytes());
             LOGGER.debug("Refreshed Random.org entropy");

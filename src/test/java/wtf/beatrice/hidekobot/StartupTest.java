@@ -4,6 +4,7 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.requests.GatewayIntent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
 import wtf.beatrice.hidekobot.listeners.ButtonInteractionListener;
 import wtf.beatrice.hidekobot.listeners.MessageCommandListener;
@@ -14,6 +15,7 @@ import wtf.beatrice.hidekobot.listeners.SlashCommandListener;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumSet;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -57,8 +59,8 @@ class StartupTest
     @Test
     void registersExistingCommandInventoryWithoutAliasCollisions()
     {
-        var api = mock(JDA.class);
-        var catalog = HidekoBot.registerListeners(api, mock(DatabaseSource.class), true).catalog();
+        JDA api = mock(JDA.class);
+        CommandCatalog catalog = HidekoBot.registerListeners(api, mock(DatabaseSource.class), true).catalog();
         verify(api).addEventListener(isA(MessageCommandListener.class));
         assertEquals(18, catalog.slashCommands().size());
         assertEquals(18, catalog.prefixCommands().size());
@@ -69,12 +71,12 @@ class StartupTest
     @Test
     void slashOnlyOmitsThePrefixListenerAndThePrivilegedIntent()
     {
-        var intentsWithPrefix = HidekoBot.gatewayIntents(true);
+        EnumSet<GatewayIntent> intentsWithPrefix = HidekoBot.gatewayIntents(true);
         assertTrue(intentsWithPrefix.remove(GatewayIntent.MESSAGE_CONTENT));
         assertEquals(intentsWithPrefix, HidekoBot.gatewayIntents(false));
 
-        var api = mock(JDA.class);
-        var catalog = HidekoBot.registerListeners(api, mock(DatabaseSource.class), false).catalog();
+        JDA api = mock(JDA.class);
+        CommandCatalog catalog = HidekoBot.registerListeners(api, mock(DatabaseSource.class), false).catalog();
         assertTrue(catalog.prefixCommands().isEmpty());
         assertEquals(18, catalog.slashCommands().size());
         assertEquals(2, catalog.completers().size());

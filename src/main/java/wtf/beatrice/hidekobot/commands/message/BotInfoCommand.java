@@ -66,7 +66,7 @@ public class BotInfoCommand implements MessageCommand
     @Override
     public void runCommand(MessageReceivedEvent event, String label, String[] args)
     {
-        var commandNames = catalog.prefixCommands().stream().map(command -> command.getCommandLabels().getFirst()).toList();
+        List<String> commandNames = catalog.prefixCommands().stream().map(command -> command.getCommandLabels().getFirst()).toList();
         MessageEmbed embed = BotInfo.generateEmbed(catalog, commandNames, event.getJDA().getSelfUser().getEffectiveAvatarUrl());
         event.getMessage().replyEmbeds(embed).queue();
     }

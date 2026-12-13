@@ -33,18 +33,18 @@ class TriviaWiringTest
     @SuppressWarnings("unchecked")
     void eachTriviaInstanceOwnsItsSessionsAndUsesItsInjectedSchedulerAndExpiry()
     {
-        var database = mock(DatabaseSource.class);
-        var timer = mock(ScheduledExecutorService.class);
-        var expired = new ArrayList<String>();
-        var first = new Trivia(provider(), timer, database, expired::add, Color.PINK);
-        var otherTimer = mock(ScheduledExecutorService.class);
-        var other = new Trivia(provider(), otherTimer, mock(DatabaseSource.class),
+        DatabaseSource database = mock(DatabaseSource.class);
+        ScheduledExecutorService timer = mock(ScheduledExecutorService.class);
+        ArrayList<String> expired = new ArrayList<>();
+        Trivia first = new Trivia(provider(), timer, database, expired::add, Color.PINK);
+        ScheduledExecutorService otherTimer = mock(ScheduledExecutorService.class);
+        Trivia other = new Trivia(provider(), otherTimer, mock(DatabaseSource.class),
                 id -> fail("An independent instance should not expire this message"), Color.BLUE);
-        var menu = mock(StringSelectInteractionEvent.class);
-        var user = mock(User.class);
-        var hook = mock(InteractionHook.class);
-        var reply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
-        var channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
+        StringSelectInteractionEvent menu = mock(StringSelectInteractionEvent.class);
+        User user = mock(User.class);
+        InteractionHook hook = mock(InteractionHook.class);
+        WebhookMessageCreateAction<Message> reply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
+        TextChannel channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
         when(menu.getUser()).thenReturn(user);
         when(user.getId()).thenReturn("42");
         when(menu.getMessageId()).thenReturn("100");
@@ -54,7 +54,7 @@ class TriviaWiringTest
         when(database.checkInteractionAccess("42", "100")).thenReturn(ALLOWED);
         when(hook.sendMessage("Starting new Trivia session!")).thenReturn(reply);
         when(reply.complete()).thenReturn(mock(Message.class));
-        var post = mock(MessageCreateAction.class, RETURNS_SELF);
+        MessageCreateAction post = mock(MessageCreateAction.class, RETURNS_SELF);
         when(post.submit()).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("test Discord error")));
         when(channel.sendMessageEmbeds(any(MessageEmbed.class))).thenReturn(post);
 
@@ -64,7 +64,7 @@ class TriviaWiringTest
         assertFalse(other.isRunning("200"));
         assertEquals(List.of("100"), expired);
         verifyNoInteractions(otherTimer);
-        var task = ArgumentCaptor.forClass(Runnable.class);
+        ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
         verify(timer).schedule(task.capture(), eq(0L), eq(TimeUnit.SECONDS));
         task.getValue().run();
         assertFalse(first.isRunning("200"), "A failed post should release this instance's reservation");
@@ -73,11 +73,11 @@ class TriviaWiringTest
     @Test
     void usesTheConfiguredColorAndOnlyTheInjectedMessageStore()
     {
-        var database = mock(DatabaseSource.class);
-        var trivia = new Trivia(provider(), mock(ScheduledExecutorService.class), database,
+        DatabaseSource database = mock(DatabaseSource.class);
+        Trivia trivia = new Trivia(provider(), mock(ScheduledExecutorService.class), database,
                 id -> { }, Color.BLUE);
-        var author = mock(User.class);
-        var message = mock(Message.class);
+        User author = mock(User.class);
+        Message message = mock(Message.class);
 
         assertEquals(Color.BLUE, trivia.generateMainScreen().embed().getColor());
         trivia.trackMessage(message, author);
@@ -88,17 +88,17 @@ class TriviaWiringTest
     void skipsOversizedQuestionsAndSendsAQuestionAtTheEmbedLimit()
     {
         String valid = "Q".repeat(MessageEmbed.VALUE_MAX_LENGTH);
-        var start = startTrivia(question(valid + "?") + "," + question(valid));
-        var post = mock(MessageCreateAction.class, RETURNS_SELF);
-        var message = mock(Message.class);
+        TriviaStart start = startTrivia(question(valid + "?") + "," + question(valid));
+        MessageCreateAction post = mock(MessageCreateAction.class, RETURNS_SELF);
+        Message message = mock(Message.class);
         when(start.channel().sendMessageEmbeds(any(MessageEmbed.class))).thenReturn(post);
         when(post.submit()).thenReturn(CompletableFuture.completedFuture(message));
 
         start.trivia().handleMenuSelection(start.menu(), start.hook());
-        var task = ArgumentCaptor.forClass(Runnable.class);
+        ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
         verify(start.timer()).schedule(task.capture(), eq(0L), eq(TimeUnit.SECONDS));
         task.getValue().run();
-        var embed = ArgumentCaptor.forClass(MessageEmbed.class);
+        ArgumentCaptor<MessageEmbed> embed = ArgumentCaptor.forClass(MessageEmbed.class);
         verify(start.channel()).sendMessageEmbeds(embed.capture());
         assertEquals(valid, embed.getValue().getFields().getFirst().getValue());
         assertTrue(embed.getValue().getTitle().endsWith("(1/1)"));
@@ -108,8 +108,8 @@ class TriviaWiringTest
     @SuppressWarnings("unchecked")
     void anUnusableSetReleasesTheChannelWithoutSchedulingARound()
     {
-        var start = startTrivia(question("Q".repeat(MessageEmbed.VALUE_MAX_LENGTH + 1)));
-        var edit = mock(WebhookMessageEditAction.class);
+        TriviaStart start = startTrivia(question("Q".repeat(MessageEmbed.VALUE_MAX_LENGTH + 1)));
+        WebhookMessageEditAction<Message> edit = mock(WebhookMessageEditAction.class);
         when(start.hook().editMessageById(eq("300"), anyString())).thenReturn(edit);
 
         start.trivia().handleMenuSelection(start.menu(), start.hook());
@@ -122,14 +122,14 @@ class TriviaWiringTest
     @SuppressWarnings("unchecked")
     private static TriviaStart startTrivia(String questions)
     {
-        var database = mock(DatabaseSource.class);
-        var timer = mock(ScheduledExecutorService.class);
-        var menu = mock(StringSelectInteractionEvent.class);
-        var user = mock(User.class);
-        var channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
-        var hook = mock(InteractionHook.class);
-        var reply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
-        var announcement = mock(Message.class);
+        DatabaseSource database = mock(DatabaseSource.class);
+        ScheduledExecutorService timer = mock(ScheduledExecutorService.class);
+        StringSelectInteractionEvent menu = mock(StringSelectInteractionEvent.class);
+        User user = mock(User.class);
+        TextChannel channel = mock(TextChannel.class, withSettings().extraInterfaces(MessageChannelUnion.class));
+        InteractionHook hook = mock(InteractionHook.class);
+        WebhookMessageCreateAction<Message> reply = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
+        Message announcement = mock(Message.class);
         when(announcement.getId()).thenReturn("300");
         when(hook.sendMessage("Starting new Trivia session!")).thenReturn(reply);
         when(reply.complete()).thenReturn(announcement);
@@ -140,7 +140,7 @@ class TriviaWiringTest
         when(channel.getId()).thenReturn("200");
         when(menu.getSelectedOptions()).thenReturn(List.of(SelectOption.of("History", "23")));
         when(database.checkInteractionAccess("42", "100")).thenReturn(ALLOWED);
-        var provider = new OpenTriviaClient(url -> new Response(200, null,
+        OpenTriviaClient provider = new OpenTriviaClient(url -> new Response(200, null,
                 "{\"response_code\":0,\"results\":[" + questions + "]}"), () -> 0L);
         return new TriviaStart(new Trivia(provider, timer, database, id -> { }, Color.PINK), timer, channel, menu, hook);
     }

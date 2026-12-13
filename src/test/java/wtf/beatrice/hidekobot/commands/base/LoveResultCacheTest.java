@@ -6,7 +6,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -18,18 +20,18 @@ class LoveResultCacheTest
     void simultaneousLookupsInBothOrdersCreateOneResult()
             throws Exception
     {
-        var generated = new AtomicInteger();
-        var scheduled = new AtomicInteger();
-        var cache = new LoveResultCache(() -> 0L, (task, duration) -> scheduled.incrementAndGet());
+        AtomicInteger generated = new AtomicInteger();
+        AtomicInteger scheduled = new AtomicInteger();
+        LoveResultCache cache = new LoveResultCache(() -> 0L, (task, duration) -> scheduled.incrementAndGet());
         List<Callable<Integer>> calls = new ArrayList<>();
         for (int i = 0; i < 10; i++)
         {
             calls.add(() -> cache.get("41", "42", generated::incrementAndGet));
             calls.add(() -> cache.get("42", "41", generated::incrementAndGet));
         }
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor())
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor())
         {
-            for (var result : executor.invokeAll(calls)) assertEquals(1, result.get());
+            for (Future<Integer> result : executor.invokeAll(calls)) assertEquals(1, result.get());
         }
         assertEquals(1, generated.get());
         assertEquals(1, scheduled.get());
@@ -38,10 +40,10 @@ class LoveResultCacheTest
     @Test
     void expiresByClockEvenIfCleanupIsLateAndDoesNotEvictAReplacement()
     {
-        var clock = new AtomicLong();
-        var tasks = new ArrayList<Runnable>();
-        var ttl = Duration.ofMinutes(10);
-        var cache = new LoveResultCache(clock::get, (task, delay) -> {
+        AtomicLong clock = new AtomicLong();
+        ArrayList<Runnable> tasks = new ArrayList<>();
+        Duration ttl = Duration.ofMinutes(10);
+        LoveResultCache cache = new LoveResultCache(clock::get, (task, delay) -> {
             assertEquals(ttl, delay);
             tasks.add(task);
         });

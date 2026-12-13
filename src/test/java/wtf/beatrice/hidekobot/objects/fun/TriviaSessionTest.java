@@ -1,11 +1,14 @@
 package wtf.beatrice.hidekobot.objects.fun;
 
 import org.junit.jupiter.api.Test;
+import wtf.beatrice.hidekobot.objects.fun.TriviaSession.Answer;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static wtf.beatrice.hidekobot.objects.fun.TriviaSession.Answer.*;
@@ -19,8 +22,8 @@ class TriviaSessionTest
     @Test
     void staleAndUnknownChoicesCannotScoreOrConsumeATurn()
     {
-        var first = new TriviaRound(QUESTION);
-        var second = new TriviaRound(QUESTION);
+        TriviaRound first = new TriviaRound(QUESTION);
+        TriviaRound second = new TriviaRound(QUESTION);
         String firstCorrect = choice(first, "Right");
         String secondWrong = choice(second, "Wrong");
         session.openRound("q1", first);
@@ -39,14 +42,14 @@ class TriviaSessionTest
     @Test
     void concurrentClicksFromTheSamePlayerOnlyScoreOnce() throws Exception
     {
-        var round = new TriviaRound(QUESTION);
+        TriviaRound round = new TriviaRound(QUESTION);
         session.openRound("q1", round);
         String choiceId = choice(round, "Right");
         Callable<TriviaSession.Answer> click = () -> session.answer("q1", PLAYER, choiceId);
         int accepted = 0;
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor())
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor())
         {
-            for (var completed : executor.invokeAll(Collections.nCopies(20, click)))
+            for (Future<Answer> completed : executor.invokeAll(Collections.nCopies(20, click)))
                 if (completed.get() == CORRECT) accepted++;
         }
         assertEquals(1, accepted);

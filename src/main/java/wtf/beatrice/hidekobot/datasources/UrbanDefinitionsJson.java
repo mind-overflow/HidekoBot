@@ -13,8 +13,8 @@ final class UrbanDefinitionsJson
 
     static String encode(List<UrbanDefinition> definitions)
     {
-        var json = new JSONArray();
-        for (var entry : definitions)
+        JSONArray json = new JSONArray();
+        for (UrbanDefinition entry : definitions)
             json.put(new JSONObject().put("meaning", entry.meaning()).put("example", entry.example())
                     .put("author", entry.author()).put("date", entry.date()));
         return json.toString();
@@ -22,11 +22,11 @@ final class UrbanDefinitionsJson
 
     static List<UrbanDefinition> decode(String data)
     {
-        var json = new JSONArray(data);
-        var entries = new ArrayList<UrbanDefinition>(json.length());
+        JSONArray json = new JSONArray(data);
+        ArrayList<UrbanDefinition> entries = new ArrayList<>(json.length());
         for (int i = 0; i < json.length(); i++)
         {
-            var entry = json.getJSONObject(i);
+            JSONObject entry = json.getJSONObject(i);
             entries.add(new UrbanDefinition(entry.getString("meaning"), entry.getString("example"),
                     entry.getString("author"), entry.getString("date")));
         }

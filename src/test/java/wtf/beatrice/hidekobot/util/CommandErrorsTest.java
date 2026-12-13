@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -24,11 +25,11 @@ class CommandErrorsTest
     @Test
     void anUnacknowledgedInteractionGetsOnePrivateReplyWithoutExceptionDetails()
     {
-        var event = mock(IReplyCallback.class);
-        var reply = mock(ReplyCallbackAction.class, RETURNS_SELF);
+        IReplyCallback event = mock(IReplyCallback.class);
+        ReplyCallbackAction reply = mock(ReplyCallbackAction.class, RETURNS_SELF);
         when(event.reply(anyString())).thenReturn(reply);
-        var report = CommandErrors.forInteraction("example", event);
-        var input = new NumberFormatException("private input");
+        Consumer<Throwable> report = CommandErrors.forInteraction("example", event);
+        NumberFormatException input = new NumberFormatException("private input");
 
         CommandErrors.run(() -> { throw input; }, report);
         report.accept(new IllegalStateException("another failure"));
@@ -43,9 +44,9 @@ class CommandErrorsTest
     @SuppressWarnings("unchecked")
     void anAcknowledgedInteractionUsesTheHookInsteadOfReplyingAgain()
     {
-        var event = mock(IReplyCallback.class);
-        var hook = mock(InteractionHook.class);
-        var response = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
+        IReplyCallback event = mock(IReplyCallback.class);
+        InteractionHook hook = mock(InteractionHook.class);
+        WebhookMessageCreateAction<Message> response = mock(WebhookMessageCreateAction.class, RETURNS_SELF);
         when(event.isAcknowledged()).thenReturn(true);
         when(event.getHook()).thenReturn(hook);
         when(hook.sendMessage(anyString())).thenReturn(response);
@@ -61,8 +62,8 @@ class CommandErrorsTest
     @Test
     void prefixCommandErrorsReplyWithoutMentioningTheAuthor()
     {
-        var original = mock(Message.class);
-        var reply = mock(MessageCreateAction.class, RETURNS_SELF);
+        Message original = mock(Message.class);
+        MessageCreateAction reply = mock(MessageCreateAction.class, RETURNS_SELF);
         when(original.reply(anyString())).thenReturn(reply);
 
         CommandErrors.forMessage("example", original).accept(new PermissionException("private channel details"));
@@ -76,9 +77,9 @@ class CommandErrorsTest
     @Test
     void anExpiredInteractionIsNotAcknowledgedAgain()
     {
-        var error = mock(ErrorResponseException.class);
+        ErrorResponseException error = mock(ErrorResponseException.class);
         when(error.getErrorResponse()).thenReturn(ErrorResponse.UNKNOWN_INTERACTION);
-        var event = mock(IReplyCallback.class);
+        IReplyCallback event = mock(IReplyCallback.class);
         CommandErrors.forInteraction("example", event).accept(error);
         verifyNoInteractions(event);
     }
@@ -86,7 +87,7 @@ class CommandErrorsTest
     @Test
     void mapsDiscordAndTransportFailuresToSafeMessages()
     {
-        var missing = mock(ErrorResponseException.class);
+        ErrorResponseException missing = mock(ErrorResponseException.class);
         when(missing.getErrorResponse()).thenReturn(ErrorResponse.UNKNOWN_MEMBER);
         assertEquals("I couldn't find that user or member.", CommandErrors.messageFor(missing));
         assertEquals("The service is temporarily unavailable. Please try again later.", CommandErrors.messageFor(new IOException()));

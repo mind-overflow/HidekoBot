@@ -3,6 +3,7 @@ package wtf.beatrice.hidekobot.listeners;
 import wtf.beatrice.hidekobot.Cache;
 
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class PrefixCommandParser
@@ -15,7 +16,7 @@ final class PrefixCommandParser
 
     static Invocation parse(String message)
     {
-        var prefix = PREFIX.matcher(message);
+        Matcher prefix = PREFIX.matcher(message);
         if (!prefix.find()) return null;
         String command = message.substring(prefix.end());
         String[] parts = WHITESPACE.split(command, 2);

@@ -7,6 +7,7 @@ import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Failure;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch.Results;
 import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
+import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
@@ -19,9 +20,9 @@ class UrbanDictionarySearchTest
     void normalizesTheTermAndParsesSavedHtmlWithMissingMetadata()
     {
         String term = UrbanDictionarySearch.normalizeTerm("  HELLO   wOrLd !  ");
-        var search = new UrbanDictionarySearch(url -> {
+        UrbanDictionarySearch search = new UrbanDictionarySearch(url -> {
             assertEquals("https://www.urbandictionary.com/define.php?term=Hello+World", url);
-            try (var html = Objects.requireNonNull(getClass().getResourceAsStream("/urban/definitions.html")))
+            try (InputStream html = Objects.requireNonNull(getClass().getResourceAsStream("/urban/definitions.html")))
             {
                 return Jsoup.parse(html, StandardCharsets.UTF_8.name(), url);
             }

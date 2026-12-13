@@ -7,6 +7,7 @@ import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary;
+import wtf.beatrice.hidekobot.commands.base.UrbanDictionary.PageView;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 
@@ -48,7 +49,7 @@ public class UrbanDictionaryCommand extends SlashCommandImpl
         {
             case UrbanDictionarySearch.Failure failure -> event.getHook().editOriginal(UrbanDictionary.getSearchError(failure)).queue();
             case UrbanDictionarySearch.Results results -> {
-                var page = UrbanDictionary.render(results, event.getUser(), 0);
+                PageView page = UrbanDictionary.render(results, event.getUser(), 0);
                 event.getHook().editOriginalEmbeds(page.embed()).setComponents(page.buttons()).queue(message ->
                         UrbanDictionary.track(message, event.getUser(), results));
             }

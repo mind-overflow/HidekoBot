@@ -76,7 +76,7 @@ public final class CommandErrors
 
     private static Consumer<Throwable> reporter(String operation, Consumer<String> reply)
     {
-        var reported = new AtomicBoolean();
+        AtomicBoolean reported = new AtomicBoolean();
         return failure -> {
             Throwable cause = unwrap(failure);
             if (cause instanceof CancellationException || cause instanceof InterruptedException) return;

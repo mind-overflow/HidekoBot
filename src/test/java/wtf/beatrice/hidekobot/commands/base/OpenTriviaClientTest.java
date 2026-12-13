@@ -20,9 +20,9 @@ class OpenTriviaClientTest
     void cachesCategoriesUntilTheTtlExpires()
             throws Exception
     {
-        var now = new AtomicLong();
-        var requests = new AtomicInteger();
-        var client = new OpenTriviaClient(url -> {
+        AtomicLong now = new AtomicLong();
+        AtomicInteger requests = new AtomicInteger();
+        OpenTriviaClient client = new OpenTriviaClient(url -> {
             requests.incrementAndGet();
             return ok("{\"trivia_categories\":[{\"id\":23,\"name\":\"History\"}]}");
         }, now::get);
@@ -37,9 +37,9 @@ class OpenTriviaClientTest
     @Test
     void honorsHttpRetryAfterAndDoesNotSendRequestsInsideTheCooldown()
     {
-        var now = new AtomicLong();
-        var requests = new AtomicInteger();
-        var client = new OpenTriviaClient(url -> {
+        AtomicLong now = new AtomicLong();
+        AtomicInteger requests = new AtomicInteger();
+        OpenTriviaClient client = new OpenTriviaClient(url -> {
             if (requests.getAndIncrement() == 0) return new Response(429, "15", "");
             return ok("{\"response_code\":1}");
         }, now::get);
@@ -55,9 +55,9 @@ class OpenTriviaClientTest
     @Test
     void handlesProviderRateLimitPayloadAndTimeouts()
     {
-        var limited = new OpenTriviaClient(url -> ok("{\"response_code\":5}"), () -> 0L);
+        OpenTriviaClient limited = new OpenTriviaClient(url -> ok("{\"response_code\":5}"), () -> 0L);
         assertEquals(Reason.RATE_LIMITED, assertThrows(Failure.class, () -> limited.questions(23)).reason());
-        var timeout = new OpenTriviaClient(url -> { throw new SocketTimeoutException(); }, () -> 0L);
+        OpenTriviaClient timeout = new OpenTriviaClient(url -> { throw new SocketTimeoutException(); }, () -> 0L);
         assertEquals(Reason.UNAVAILABLE, assertThrows(Failure.class, timeout::categories).reason());
         assertEquals(Reason.UNAVAILABLE, assertThrows(Failure.class, () -> timeout.questions(23)).reason());
     }
@@ -65,7 +65,7 @@ class OpenTriviaClientTest
     @Test
     void decodesValidQuestionsAndAppliesTheDefaultRequestInterval() throws Exception
     {
-        var client = new OpenTriviaClient(url -> ok("""
+        OpenTriviaClient client = new OpenTriviaClient(url -> ok("""
                 {"response_code":0,"results":[{"question":"A &amp; B?","correct_answer":"Yes",
                 "incorrect_answers":["1","2","3"]}]}
                 """), () -> 0L);

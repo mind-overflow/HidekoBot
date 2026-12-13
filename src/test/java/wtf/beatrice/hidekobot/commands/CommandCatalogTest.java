@@ -19,9 +19,9 @@ class CommandCatalogTest
     @Test
     void snapshotsCommandListsAndResolvesCaseInsensitivePrefixAliases()
     {
-        var dice = new DiceRollCommand();
-        var prefix = new ArrayList<MessageCommand>(List.of(dice));
-        var catalog = new CommandCatalog(List.of(), prefix, List.of());
+        DiceRollCommand dice = new DiceRollCommand();
+        ArrayList<MessageCommand> prefix = new ArrayList<>(List.of(dice));
+        CommandCatalog catalog = new CommandCatalog(List.of(), prefix, List.of());
         prefix.clear();
 
         assertSame(dice, catalog.prefixCommand("ROLL"));
@@ -34,10 +34,10 @@ class CommandCatalogTest
     @Test
     void rejectsDuplicateEntriesRatherThanSilentlyReplacingThem()
     {
-        var conflicting = mock(MessageCommand.class);
+        MessageCommand conflicting = mock(MessageCommand.class);
         when(conflicting.getCommandLabels()).thenReturn(new LinkedList<>(List.of("other", "RoLL")));
-        var avatar = new AvatarCommand();
-        var completion = new ProfileImageCommandCompleter(avatar);
+        AvatarCommand avatar = new AvatarCommand();
+        ProfileImageCommandCompleter completion = new ProfileImageCommandCompleter(avatar);
 
         assertThrows(IllegalArgumentException.class,
                 () -> new CommandCatalog(List.of(), List.of(new DiceRollCommand(), conflicting), List.of()));

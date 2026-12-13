@@ -34,7 +34,7 @@ final class CdnImageSize
     {
         synchronized (cache)
         {
-            var known = cache.get(url);
+            Integer known = cache.get(url);
             if (known != null) return OptionalInt.of(known);
         }
         try
@@ -56,7 +56,7 @@ final class CdnImageSize
 
     static int readMaxDimension(byte[] bytes) throws IOException
     {
-        var header = ByteBuffer.wrap(bytes);
+        ByteBuffer header = ByteBuffer.wrap(bytes);
         if (bytes.length >= 24 && header.getLong(0) == 0x89504E470D0A1A0AL && header.getInt(12) == 0x49484452)
             return dimensions(header.getInt(16), header.getInt(20)); // PNG IHDR
         if (bytes.length >= 10 && header.getInt(0) == 0x47494638 && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a')

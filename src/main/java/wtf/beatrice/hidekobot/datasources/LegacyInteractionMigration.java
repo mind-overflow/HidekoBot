@@ -10,8 +10,10 @@ import java.io.IOException;
 import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -52,8 +54,8 @@ final class LegacyInteractionMigration
                 newest(connection, "urban_dictionary", "message_id", "term", "page", "meanings", "examples", "contributors", "dates"));
         int retiredPages = 0;
         long now = clock.millis();
-        try (var select = connection.createStatement(); var rows = select.executeQuery(query);
-             var insert = connection.prepareStatement(DatabaseSource.INSERT_INTERACTION))
+        try (Statement select = connection.createStatement(); ResultSet rows = select.executeQuery(query);
+             PreparedStatement insert = connection.prepareStatement(DatabaseSource.INSERT_INTERACTION))
         {
             while (rows.next())
             {
@@ -65,7 +67,7 @@ final class LegacyInteractionMigration
                 {
                     try
                     {
-                        var definitions = readDefinitions(rows);
+                        List<UrbanDefinition> definitions = readDefinitions(rows);
                         if (page < 0 || page >= definitions.size()) throw new IOException("Invalid saved page");
                         json = UrbanDefinitionsJson.encode(definitions);
                     } catch (IOException | ClassNotFoundException | IllegalArgumentException e)
@@ -84,7 +86,7 @@ final class LegacyInteractionMigration
                 insert.executeUpdate();
             }
         }
-        try (var statement = connection.createStatement())
+        try (Statement statement = connection.createStatement())
         {
             for (String table : List.of("pending_disabled_messages", "command_runners", "urban_dictionary"))
                 statement.executeUpdate("DROP TABLE IF EXISTS " + table);
@@ -122,29 +124,29 @@ final class LegacyInteractionMigration
     /** Each legacy table allowed duplicate ids; use the last registered row for each id. */
     private static String newest(Connection connection, String table, String... columns) throws SQLException
     {
-        try (var check = connection.prepareStatement("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?"))
+        try (PreparedStatement check = connection.prepareStatement("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?"))
         {
             check.setString(1, table);
-            try (var rows = check.executeQuery())
+            try (ResultSet rows = check.executeQuery())
             {
                 if (rows.next()) return "SELECT * FROM " + table
                         + " WHERE rowid IN (SELECT MAX(rowid) FROM " + table + " GROUP BY message_id)";
             }
         }
-        var empty = new ArrayList<String>();
+        ArrayList<String> empty = new ArrayList<>();
         for (String column : columns) empty.add("NULL AS " + column);
         return "SELECT " + String.join(", ", empty) + " WHERE 0";
     }
 
     private static List<UrbanDefinition> readDefinitions(ResultSet row) throws SQLException, IOException, ClassNotFoundException
     {
-        var meanings = readList(row.getString("meanings"));
-        var examples = readList(row.getString("examples"));
-        var authors = readList(row.getString("contributors"));
-        var dates = readList(row.getString("dates"));
+        List<String> meanings = readList(row.getString("meanings"));
+        List<String> examples = readList(row.getString("examples"));
+        List<String> authors = readList(row.getString("contributors"));
+        List<String> dates = readList(row.getString("dates"));
         if (meanings.size() != examples.size() || meanings.size() != authors.size() || meanings.size() != dates.size())
             throw new IOException("Inconsistent saved search");
-        var entries = new ArrayList<UrbanDefinition>(meanings.size());
+        ArrayList<UrbanDefinition> entries = new ArrayList<>(meanings.size());
         for (int i = 0; i < meanings.size(); i++)
             entries.add(new UrbanDefinition(meanings.get(i), examples.get(i), authors.get(i), dates.get(i)));
         return entries;
@@ -155,11 +157,11 @@ final class LegacyInteractionMigration
         if (encoded == null || encoded.length() > 12 * 1024 * 1024) throw new IOException("Invalid legacy payload size");
         byte[] bytes = Base64.getDecoder().decode(encoded);
         if (bytes.length > 8 * 1024 * 1024) throw new IOException("Invalid legacy payload size");
-        try (var input = new ObjectInputStream(new ByteArrayInputStream(bytes)))
+        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes)))
         {
             input.setObjectInputFilter(LEGACY_LIST);
             if (!(input.readObject() instanceof LinkedList<?> values)) throw new IOException("Expected a list of strings");
-            var strings = new ArrayList<String>(values.size());
+            ArrayList<String> strings = new ArrayList<>(values.size());
             for (Object value : values)
             {
                 if (!(value instanceof String text)) throw new IOException("Expected a legacy string");

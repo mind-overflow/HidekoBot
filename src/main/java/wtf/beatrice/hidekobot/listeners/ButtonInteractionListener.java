@@ -37,7 +37,7 @@ public class ButtonInteractionListener extends ListenerAdapter
     private void dispatch(ButtonInteractionEvent event)
     {
         String id = event.getComponentId().toLowerCase(Locale.ROOT);
-        var navigation = Navigation.parse(id);
+        Navigation navigation = Navigation.parse(id);
         if (navigation != null)
         {
             deferred.dispatch(id, event, hook -> tracked.changePage(event, hook, navigation));

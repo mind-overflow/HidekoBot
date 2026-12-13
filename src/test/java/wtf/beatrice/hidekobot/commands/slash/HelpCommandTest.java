@@ -17,6 +17,7 @@ import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 
 import java.awt.Color;
+import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.IntStream;
 
@@ -28,22 +29,22 @@ class HelpCommandTest
     @Test
     void listsCurrentSlashDefinitionsInSlashOnlyMode()
     {
-        var trivia = new Trivia(new OpenTriviaClient(), mock(ScheduledExecutorService.class), mock(DatabaseSource.class),
+        Trivia trivia = new Trivia(new OpenTriviaClient(), mock(ScheduledExecutorService.class), mock(DatabaseSource.class),
                 id -> { }, Color.PINK);
-        var catalog = CommandCatalog.forBot(trivia, false);
-        var event = mock(SlashCommandInteractionEvent.class);
-        var reply = mock(ReplyCallbackAction.class);
+        CommandCatalog catalog = CommandCatalog.forBot(trivia, false);
+        SlashCommandInteractionEvent event = mock(SlashCommandInteractionEvent.class);
+        ReplyCallbackAction reply = mock(ReplyCallbackAction.class);
         when(event.replyEmbeds(any(MessageEmbed.class))).thenReturn(reply);
 
         catalog.slashCommand("help").runSlashCommand(event);
 
-        var embed = ArgumentCaptor.forClass(MessageEmbed.class);
+        ArgumentCaptor<MessageEmbed> embed = ArgumentCaptor.forClass(MessageEmbed.class);
         verify(event).replyEmbeds(embed.capture());
         verify(reply).queue();
         String description = embed.getValue().getDescription();
-        for (var command : catalog.slashCommands())
+        for (SlashCommand command : catalog.slashCommands())
         {
-            var data = (SlashCommandData) command.getSlashCommandData();
+            SlashCommandData data = (SlashCommandData) command.getSlashCommandData();
             String line = "`/" + data.getName() + "` — " + data.getDescription();
             assertTrue(description.lines().anyMatch(line::equals), line);
         }
@@ -53,7 +54,7 @@ class HelpCommandTest
     @Test
     void boundsHelpAtAWholeCommandLine()
     {
-        var many = IntStream.range(0, 100).<SlashCommand>mapToObj(index -> new SlashCommandImpl() {
+        List<SlashCommand> many = IntStream.range(0, 100).<SlashCommand>mapToObj(index -> new SlashCommandImpl() {
             @Override
             public CommandData getSlashCommandData()
             {

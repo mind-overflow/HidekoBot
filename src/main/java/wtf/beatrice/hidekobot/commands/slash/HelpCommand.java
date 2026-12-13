@@ -33,16 +33,16 @@ public class HelpCommand extends SlashCommandImpl
     @Override
     public void runSlashCommand(@NotNull SlashCommandInteractionEvent event)
     {
-        var embed = new EmbedBuilder().setColor(Cache.getBotColor()).setTitle("Help")
+        MessageEmbed embed = new EmbedBuilder().setColor(Cache.getBotColor()).setTitle("Help")
                 .setDescription(describe(catalog.slashCommands())).build();
         event.replyEmbeds(embed).queue();
     }
 
     static String describe(List<SlashCommand> commands)
     {
-        var text = new StringBuilder("Type `/` to see which commands are available here.\n");
+        StringBuilder text = new StringBuilder("Type `/` to see which commands are available here.\n");
         String more = "\n…";
-        for (var command : commands)
+        for (SlashCommand command : commands)
         {
             if (!(command.getSlashCommandData() instanceof SlashCommandData entry)) continue;
             String line = "\n`/" + entry.getName() + "` — " + entry.getDescription();

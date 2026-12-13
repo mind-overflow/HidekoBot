@@ -127,7 +127,7 @@ public final class Trivia
 
     public void handleAnswer(ButtonInteractionEvent event)
     {
-        var user = event.getUser();
+        User user = event.getUser();
         String channelId = event.getChannelId();
         TriviaSession session = channelId == null ? null : sessions.get(channelId);
         TriviaSession.Answer answer = session == null ? TriviaSession.Answer.INACTIVE

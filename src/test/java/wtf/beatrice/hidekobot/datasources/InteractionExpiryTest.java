@@ -7,11 +7,14 @@ import net.dv8tion.jda.api.entities.channel.ChannelType;
 import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import wtf.beatrice.hidekobot.datasources.DatabaseSource.PendingInteraction;
 import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -31,7 +34,7 @@ class InteractionExpiryTest
     void retriesSurviveReopenWithoutReactivatingExpiredInteractions()
     {
         Path file = temp.resolve("expiry.sqlite");
-        var db = database(file, START);
+        DatabaseSource db = database(file, START);
         try
         {
             assertTrue(db.trackInteraction(message("10"), user("42")));
@@ -49,7 +52,7 @@ class InteractionExpiryTest
             db.close();
         }
 
-        var reopened = database(file, START.plusSeconds(40));
+        DatabaseSource reopened = database(file, START.plusSeconds(40));
         try
         {
             assertEquals(EXPIRED, reopened.checkInteractionAccess("42", "10"));
@@ -68,8 +71,8 @@ class InteractionExpiryTest
     void persistsOwnerPageAndDeadlineTogether()
     {
         Path file = temp.resolve("urban.sqlite");
-        var first = database(file, START);
-        var definitions = List.of(new UrbanDefinition("One", "Example 1", "Author", ""),
+        DatabaseSource first = database(file, START);
+        List<UrbanDefinition> definitions = List.of(new UrbanDefinition("One", "Example 1", "Author", ""),
                 new UrbanDefinition("Two", "Example 2", "Author", "2026-12-03"));
         try
         {
@@ -80,13 +83,13 @@ class InteractionExpiryTest
         {
             first.close();
         }
-        var db = database(file, START.plusSeconds(10));
+        DatabaseSource db = database(file, START.plusSeconds(10));
         try
         {
             assertFalse(db.advanceUrbanPage("15", 1, 0));
             assertEquals(START.plusSeconds(30), db.getPendingInteraction("15").expiresAt());
             assertTrue(db.advanceUrbanPage("15", 0, 1));
-            var pending = db.getPendingInteraction("15");
+            PendingInteraction pending = db.getPendingInteraction("15");
             assertEquals(START.plusSeconds(40), pending.expiresAt());
             assertEquals(pending.expiresAt(), pending.cleanupAt());
             assertEquals(new DatabaseSource.UrbanState("42", 1, "Example", definitions), db.getUrbanState("15"));
@@ -100,10 +103,10 @@ class InteractionExpiryTest
     void lockedStorageDoesNotReportAnAuthorizationMissOrAnExpiredPage() throws SQLException
     {
         Path file = temp.resolve("locked.sqlite");
-        var db = new DatabaseSource(file.toUri() + "?busy_timeout=10", Clock.fixed(START, LOCAL_ZONE));
+        DatabaseSource db = new DatabaseSource(file.toUri() + "?busy_timeout=10", Clock.fixed(START, LOCAL_ZONE));
         assertTrue(db.connect());
         assertTrue(db.initDb());
-        try (var writer = DriverManager.getConnection("jdbc:sqlite:" + file); var statement = writer.createStatement())
+        try (Connection writer = DriverManager.getConnection("jdbc:sqlite:" + file); Statement statement = writer.createStatement())
         {
             assertTrue(db.trackUrban(message("15"), user("42"), "Example", List.of()));
             statement.execute("BEGIN EXCLUSIVE");
@@ -119,7 +122,7 @@ class InteractionExpiryTest
 
     private static DatabaseSource database(Path file, Instant instant)
     {
-        var db = new DatabaseSource(file.toString(), Clock.fixed(instant, LOCAL_ZONE));
+        DatabaseSource db = new DatabaseSource(file.toString(), Clock.fixed(instant, LOCAL_ZONE));
         assertTrue(db.connect());
         assertTrue(db.initDb());
         return db;
@@ -127,9 +130,9 @@ class InteractionExpiryTest
 
     private static Message message(String id)
     {
-        var message = mock(Message.class);
-        var channel = mock(MessageChannelUnion.class);
-        var guild = mock(Guild.class);
+        Message message = mock(Message.class);
+        MessageChannelUnion channel = mock(MessageChannelUnion.class);
+        Guild guild = mock(Guild.class);
         when(message.getId()).thenReturn(id);
         when(message.getChannel()).thenReturn(channel);
         when(channel.getId()).thenReturn("2");
@@ -141,7 +144,7 @@ class InteractionExpiryTest
 
     private static User user(String id)
     {
-        var user = mock(User.class);
+        User user = mock(User.class);
         when(user.getId()).thenReturn(id);
         return user;
     }

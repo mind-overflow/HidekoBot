@@ -18,10 +18,10 @@ class CdnImageSizeTest
     @Test
     void probesOnlyImageHeaderAndCachesVerifiedDimensions() throws Exception
     {
-        var headers = png(256, 256);
-        var requests = new AtomicInteger();
-        var range = new AtomicReference<String>();
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] headers = png(256, 256);
+        AtomicInteger requests = new AtomicInteger();
+        AtomicReference<String> range = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/avatar", exchange -> {
             try (exchange)
             {
@@ -36,7 +36,7 @@ class CdnImageSizeTest
         server.start();
         try
         {
-            var lookup = new CdnImageSize();
+            CdnImageSize lookup = new CdnImageSize();
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/avatar?size=4096";
             assertEquals(OptionalInt.of(256), lookup.maxDimension(url));
             assertEquals(OptionalInt.of(256), lookup.maxDimension(url));
@@ -51,9 +51,9 @@ class CdnImageSizeTest
     @Test
     void readsGifAndAnimatedWebpCanvasDimensions() throws Exception
     {
-        var gif = ByteBuffer.allocate(10).putInt(0x47494638).put((byte) '9').put((byte) 'a')
+        byte[] gif = ByteBuffer.allocate(10).putInt(0x47494638).put((byte) '9').put((byte) 'a')
                 .order(ByteOrder.LITTLE_ENDIAN).putShort((short) 128).putShort((short) 256).array();
-        var webp = ByteBuffer.allocate(30).putInt(0, 0x52494646).putInt(8, 0x57454250).putInt(12, 0x56503858)
+        byte[] webp = ByteBuffer.allocate(30).putInt(0, 0x52494646).putInt(8, 0x57454250).putInt(12, 0x56503858)
                 .put(24, (byte) 0xFF).put(25, (byte) 0x01).put(27, (byte) 0xFF).array();
         assertEquals(256, CdnImageSize.readMaxDimension(gif));
         assertEquals(512, CdnImageSize.readMaxDimension(webp));

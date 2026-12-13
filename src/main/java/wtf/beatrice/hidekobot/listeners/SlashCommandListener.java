@@ -4,6 +4,7 @@ import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEve
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.commands.CommandCatalog;
+import wtf.beatrice.hidekobot.objects.commands.SlashCommand;
 import wtf.beatrice.hidekobot.util.CommandErrors;
 import wtf.beatrice.hidekobot.util.CommandExecutor;
 
@@ -22,7 +23,7 @@ public class SlashCommandListener extends ListenerAdapter
     public void onSlashCommandInteraction(@NotNull SlashCommandInteractionEvent event)
     {
         String commandName = event.getName();
-        var command = catalog.slashCommand(commandName);
+        SlashCommand command = catalog.slashCommand(commandName);
         if (command == null) return;
 
         if (!executor.tryExecute(commandName, () -> CommandErrors.run(() -> command.runSlashCommand(event),

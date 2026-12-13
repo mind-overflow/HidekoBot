@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class UserPunishment
@@ -87,7 +88,7 @@ public final class UserPunishment
     static String mentionId(String[] args)
     {
         if (args.length == 0) return null;
-        var match = USER_MENTION.matcher(args[0]);
+        Matcher match = USER_MENTION.matcher(args[0]);
         return match.matches() ? match.group(1) : null;
     }
 

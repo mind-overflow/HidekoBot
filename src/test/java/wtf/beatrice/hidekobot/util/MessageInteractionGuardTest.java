@@ -1,6 +1,7 @@
 package wtf.beatrice.hidekobot.util;
 
 import org.junit.jupiter.api.Test;
+import wtf.beatrice.hidekobot.util.MessageInteractionGuard.Lease;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -9,10 +10,10 @@ class MessageInteractionGuardTest
     @Test
     void repeatedReleaseCannotUnlockANewerActionForTheSameMessage()
     {
-        var first = MessageInteractionGuard.tryAcquire("repeat");
+        Lease first = MessageInteractionGuard.tryAcquire("repeat");
         assertNotNull(first);
         first.close();
-        try (var second = MessageInteractionGuard.tryAcquire("repeat"))
+        try (Lease second = MessageInteractionGuard.tryAcquire("repeat"))
         {
             assertNotNull(second);
             first.close();

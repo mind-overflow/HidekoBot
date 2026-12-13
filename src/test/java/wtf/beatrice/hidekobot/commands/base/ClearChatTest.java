@@ -2,9 +2,12 @@ package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.MessageHistory;
+import net.dv8tion.jda.api.entities.MessageHistory.MessageRetrieveAction;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.requests.restaction.AuditableRestAction;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import wtf.beatrice.hidekobot.commands.base.ClearChat.Result;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -24,7 +27,7 @@ class ClearChatTest
         Message message = recent(70);
         AuditableRestAction<Void> deletion = deletion();
         when(message.delete()).thenReturn(deletion);
-        var page = page(List.of(message));
+        MessageRetrieveAction page = page(List.of(message));
         when(channel.getHistoryBefore(100L, 1)).thenReturn(page);
 
         assertEquals(new ClearChat.Result(1, false), ClearChat.delete(1, 100, channel, NOW));
@@ -40,16 +43,16 @@ class ClearChatTest
         AuditableRestAction<Void> failedDelete = deletion();
         when(failedDelete.complete()).thenThrow(new IllegalStateException("test deletion failure"));
         when(last.delete()).thenReturn(failedDelete);
-        var firstPage = page(batch);
-        var lastPage = page(List.of(last));
+        MessageRetrieveAction firstPage = page(batch);
+        MessageRetrieveAction lastPage = page(List.of(last));
         when(channel.getHistoryBefore(200L, 100)).thenReturn(firstPage);
         when(channel.getHistoryBefore(100L, 1)).thenReturn(lastPage);
         when(channel.deleteMessages(batch)).thenReturn(bulkDelete);
 
-        var result = ClearChat.delete(101, 200, channel, NOW);
+        Result result = ClearChat.delete(101, 200, channel, NOW);
         assertEquals(new ClearChat.Result(100, true), result);
         assertTrue(result.summary().contains("couldn't finish"));
-        var order = inOrder(channel, bulkDelete, failedDelete);
+        InOrder order = inOrder(channel, bulkDelete, failedDelete);
         order.verify(channel).getHistoryBefore(200L, 100);
         order.verify(bulkDelete).complete();
         order.verify(channel).getHistoryBefore(100L, 1);
@@ -61,7 +64,7 @@ class ClearChatTest
     {
         Message old = mock(Message.class);
         when(old.getTimeCreated()).thenReturn(NOW.minusDays(15));
-        var page = page(List.of(old));
+        MessageRetrieveAction page = page(List.of(old));
         when(channel.getHistoryBefore(100L, 5)).thenReturn(page);
         assertEquals(new ClearChat.Result(0, false), ClearChat.delete(5, 100, channel, NOW));
         verify(old, never()).delete();
@@ -78,9 +81,9 @@ class ClearChatTest
 
     private static MessageHistory.MessageRetrieveAction page(List<Message> messages)
     {
-        var history = mock(MessageHistory.class);
+        MessageHistory history = mock(MessageHistory.class);
         when(history.getRetrievedHistory()).thenReturn(messages);
-        var retrieve = mock(MessageHistory.MessageRetrieveAction.class);
+        MessageRetrieveAction retrieve = mock(MessageHistory.MessageRetrieveAction.class);
         when(retrieve.complete()).thenReturn(history);
         return retrieve;
     }

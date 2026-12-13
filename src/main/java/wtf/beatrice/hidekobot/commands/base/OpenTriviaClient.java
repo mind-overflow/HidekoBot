@@ -4,6 +4,7 @@ import org.apache.commons.text.StringEscapeUtils;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
@@ -32,7 +33,7 @@ public final class OpenTriviaClient
     public OpenTriviaClient()
     {
         this(url -> {
-            var response = Jsoup.connect(url).timeout(5000).maxBodySize(512 * 1024)
+            Connection.Response response = Jsoup.connect(url).timeout(5000).maxBodySize(512 * 1024)
                     .ignoreContentType(true).ignoreHttpErrors(true).execute();
             return new Response(response.statusCode(), response.header("Retry-After"), response.body());
         }, System::nanoTime);
@@ -59,7 +60,7 @@ public final class OpenTriviaClient
             current = cachedCategories;
             if (isFresh(current)) return current.categories();
             JSONArray rows = get(CATEGORIES).getJSONArray("trivia_categories");
-            var categories = new ArrayList<TriviaCategory>();
+            ArrayList<TriviaCategory> categories = new ArrayList<>();
             for (int i = 0; i < rows.length(); i++)
             {
                 JSONObject row = rows.getJSONObject(i);
@@ -67,7 +68,7 @@ public final class OpenTriviaClient
                 int id = row.getInt("id");
                 if (!name.isEmpty() && name.length() <= 100 && id > 0) categories.add(new TriviaCategory(name, id));
             }
-            var result = List.copyOf(categories);
+            List<TriviaCategory> result = List.copyOf(categories);
             cachedCategories = new CategoryCache(result, nanoTime.getAsLong());
             return result;
         } catch (JSONException e)
@@ -98,7 +99,7 @@ public final class OpenTriviaClient
                 default -> throw new Failure(Reason.UNAVAILABLE);
             }
             JSONArray rows = payload.getJSONArray("results");
-            var questions = new ArrayList<TriviaQuestion>();
+            ArrayList<TriviaQuestion> questions = new ArrayList<>();
             for (int i = 0; i < Math.min(rows.length(), 10); i++)
             {
                 JSONObject row = rows.getJSONObject(i);

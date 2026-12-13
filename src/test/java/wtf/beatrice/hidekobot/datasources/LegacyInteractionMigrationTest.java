@@ -6,10 +6,14 @@ import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
@@ -34,11 +38,11 @@ class LegacyInteractionMigrationTest
     {
         Path file = temp.resolve("legacy.sqlite");
         createLegacy(file);
-        var entries = List.of(new UrbanDefinition("One", "Example 1", "作者", ""),
+        List<UrbanDefinition> entries = List.of(new UrbanDefinition("One", "Example 1", "作者", ""),
                 new UrbanDefinition("Two", "Quoted \"example\"", "Author", "2026-12-03"));
-        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file);
-             var statement = connection.createStatement();
-             var search = connection.prepareStatement("INSERT INTO urban_dictionary VALUES (?, ?, ?, ?, ?, ?, ?)"))
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file);
+             Statement statement = connection.createStatement();
+             PreparedStatement search = connection.prepareStatement("INSERT INTO urban_dictionary VALUES (?, ?, ?, ?, ?, ?, ?)"))
         {
             statement.executeUpdate("""
                     INSERT INTO pending_disabled_messages VALUES
@@ -61,7 +65,7 @@ class LegacyInteractionMigrationTest
             statement.executeUpdate("INSERT INTO unrelated VALUES ('keep')");
         }
 
-        var db = new DatabaseSource(file.toString(), CLOCK);
+        DatabaseSource db = new DatabaseSource(file.toString(), CLOCK);
         assertTrue(db.connect());
         try
         {
@@ -82,7 +86,7 @@ class LegacyInteractionMigrationTest
         {
             db.close();
         }
-        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file); var statement = connection.createStatement())
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file); Statement statement = connection.createStatement())
         {
             assertEquals(1, schemaVersion(statement));
             assertEquals(1, count(statement, "SELECT COUNT(*) FROM tracked_interactions WHERE message_id = 'active' AND json_valid(urban_data)"));
@@ -96,12 +100,12 @@ class LegacyInteractionMigrationTest
     {
         Path file = temp.resolve("incompatible.sqlite");
         createLegacy(file);
-        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file); var statement = connection.createStatement())
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file); Statement statement = connection.createStatement())
         {
             statement.executeUpdate("INSERT INTO pending_disabled_messages VALUES ('1', '2', 'kept', '26/12/03 11:00:15')");
             statement.executeUpdate("ALTER TABLE urban_dictionary RENAME COLUMN dates TO old_dates");
         }
-        var db = new DatabaseSource(file.toString(), CLOCK);
+        DatabaseSource db = new DatabaseSource(file.toString(), CLOCK);
         assertTrue(db.connect());
         try
         {
@@ -110,7 +114,7 @@ class LegacyInteractionMigrationTest
         {
             db.close();
         }
-        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file); var statement = connection.createStatement())
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file); Statement statement = connection.createStatement())
         {
             assertEquals(0, schemaVersion(statement));
             assertEquals(1, count(statement, "SELECT COUNT(*) FROM pending_disabled_messages WHERE message_id = 'kept'"));
@@ -120,8 +124,8 @@ class LegacyInteractionMigrationTest
 
     private static void createLegacy(Path file) throws IOException, SQLException
     {
-        try (var data = LegacyInteractionMigrationTest.class.getResourceAsStream("/sql/legacy-interactions.sql");
-             var connection = DriverManager.getConnection("jdbc:sqlite:" + file); var statement = connection.createStatement())
+        try (InputStream data = LegacyInteractionMigrationTest.class.getResourceAsStream("/sql/legacy-interactions.sql");
+             Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file); Statement statement = connection.createStatement())
         {
             assertNotNull(data);
             for (String sql : new String(data.readAllBytes(), StandardCharsets.UTF_8).split(";"))
@@ -136,7 +140,7 @@ class LegacyInteractionMigrationTest
 
     private static int count(Statement statement, String query) throws SQLException
     {
-        try (var row = statement.executeQuery(query))
+        try (ResultSet row = statement.executeQuery(query))
         {
             assertTrue(row.next());
             return row.getInt(1);
@@ -145,8 +149,8 @@ class LegacyInteractionMigrationTest
 
     private static String legacy(String... strings) throws IOException
     {
-        var bytes = new ByteArrayOutputStream();
-        try (var output = new ObjectOutputStream(bytes))
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream output = new ObjectOutputStream(bytes))
         {
             output.writeObject(new LinkedList<>(List.of(strings)));
         }

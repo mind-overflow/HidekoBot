@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
 import wtf.beatrice.hidekobot.objects.fun.TriviaRound;
+import wtf.beatrice.hidekobot.objects.fun.TriviaRound.Choice;
 import wtf.beatrice.hidekobot.objects.fun.TriviaScore;
 import wtf.beatrice.hidekobot.objects.fun.TriviaSession;
 
@@ -186,12 +187,12 @@ public class TriviaTask implements Runnable
                     .timeout(REST_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit().thenRun(finish);
         }
 
-        var question = questions.get(iteration);
-        var round = new TriviaRound(question);
-        var answerButtons = new ArrayList<Button>();
-        for (var choice : round.choices())
+        TriviaQuestion question = questions.get(iteration);
+        TriviaRound round = new TriviaRound(question);
+        ArrayList<Button> answerButtons = new ArrayList<>();
+        for (Choice choice : round.choices())
         {
-            var button = Button.primary(choice.id(), buttonLabel(choice.text()));
+            Button button = Button.primary(choice.id(), buttonLabel(choice.text()));
             int position = answerButtons.size();
             if (position < CHOICE_EMOJIS.size()) button = button.withEmoji(Emoji.fromUnicode(CHOICE_EMOJIS.get(position)));
             answerButtons.add(button);

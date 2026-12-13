@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 public class TriviaCommand implements MessageCommand
 {
@@ -95,7 +96,7 @@ public class TriviaCommand implements MessageCommand
 
         if (responseAction != null)
         {
-            var onFailure = CommandErrors.forMessage("trivia", recvMessage);
+            Consumer<Throwable> onFailure = CommandErrors.forMessage("trivia", recvMessage);
             if (response.components().length == 0)
             {
                 responseAction.queue(ignored -> { }, onFailure);

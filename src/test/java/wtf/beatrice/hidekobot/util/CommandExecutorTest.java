@@ -14,11 +14,11 @@ class CommandExecutorTest
     void refusesExcessWorkAndStopsRunningTasks()
             throws InterruptedException
     {
-        var executor = new CommandExecutor(1);
-        var started = new CountDownLatch(1);
-        var block = new CountDownLatch(1);
-        var virtual = new AtomicBoolean();
-        var interrupted = new AtomicBoolean();
+        CommandExecutor executor = new CommandExecutor(1);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch block = new CountDownLatch(1);
+        AtomicBoolean virtual = new AtomicBoolean();
+        AtomicBoolean interrupted = new AtomicBoolean();
         try
         {
             assertTrue(executor.tryExecute("first", () -> {

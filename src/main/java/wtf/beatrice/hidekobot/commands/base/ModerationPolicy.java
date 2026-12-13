@@ -1,6 +1,7 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.channel.Channel;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
@@ -22,7 +23,7 @@ public final class ModerationPolicy
     public static String check(Member actor, Channel channel, Permission userPermission, Permission... botPermissions)
     {
         if (!(channel instanceof GuildChannel guildChannel)) return "This command only works in a server.";
-        var guild = guildChannel.getGuild();
+        Guild guild = guildChannel.getGuild();
         if (guild.isDetached()) return "This command requires the bot to be installed in this server.";
         if (actor == null || actor.isDetached() || !guild.equals(actor.getGuild())
                 || !has(actor, guildChannel, userPermission))

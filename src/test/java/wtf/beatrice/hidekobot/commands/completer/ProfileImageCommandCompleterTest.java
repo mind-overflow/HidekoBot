@@ -19,10 +19,10 @@ class ProfileImageCommandCompleterTest
     @Test
     void offersAllSupportedDiscordSizesAndFiltersByPrefix()
     {
-        var completer = new ProfileImageCommandCompleter(new AvatarCommand());
-        var event = mock(CommandAutoCompleteInteractionEvent.class);
-        var focus = mock(AutoCompleteQuery.class);
-        var callback = mock(AutoCompleteCallbackAction.class);
+        ProfileImageCommandCompleter completer = new ProfileImageCommandCompleter(new AvatarCommand());
+        CommandAutoCompleteInteractionEvent event = mock(CommandAutoCompleteInteractionEvent.class);
+        AutoCompleteQuery focus = mock(AutoCompleteQuery.class);
+        AutoCompleteCallbackAction callback = mock(AutoCompleteCallbackAction.class);
         when(event.getFocusedOption()).thenReturn(focus);
         when(focus.getName()).thenReturn("size");
         when(focus.getValue()).thenReturn("", "2");
@@ -40,9 +40,9 @@ class ProfileImageCommandCompleterTest
     @Test
     void ignoresOtherOptions()
     {
-        var completer = new ProfileImageCommandCompleter(new AvatarCommand());
-        var event = mock(CommandAutoCompleteInteractionEvent.class);
-        var focus = mock(AutoCompleteQuery.class);
+        ProfileImageCommandCompleter completer = new ProfileImageCommandCompleter(new AvatarCommand());
+        CommandAutoCompleteInteractionEvent event = mock(CommandAutoCompleteInteractionEvent.class);
+        AutoCompleteQuery focus = mock(AutoCompleteQuery.class);
         when(event.getFocusedOption()).thenReturn(focus);
         when(focus.getName()).thenReturn("user");
 

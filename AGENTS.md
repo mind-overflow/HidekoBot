@@ -8,6 +8,10 @@
 - Keep automated tests independent of Discord and external services. Use JUnit and Mockito, local HTTP fixtures, temporary SQLite databases, and injected clocks or schedulers rather than sleeps. Exercise the packaged JAR for startup or packaging changes.
 - For Discord-facing changes that mocks cannot verify, use a separate staging bot, server, and database. Do not sync commands against production to test a change.
 
+## Java style
+
+- Declare local variable types explicitly in production code and tests. Do not use Java's `var`, including in enhanced `for` loops and try-with-resources.
+
 ## Architecture and compatibility
 
 - Treat `HidekoBot` as the composition root. Pass configuration, clocks, executors, clients, and stores explicitly. Do not add new state or service lookups to the legacy `Cache`.

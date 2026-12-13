@@ -3,6 +3,7 @@ package wtf.beatrice.hidekobot.commands.base;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
+import net.dv8tion.jda.api.entities.User.Profile;
 import net.dv8tion.jda.api.utils.ImageProxy;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
@@ -10,6 +11,7 @@ import wtf.beatrice.hidekobot.objects.MessageResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -81,25 +83,25 @@ public final class ProfileImage
 
     private static String formatSizeLinks(ImageProxy image, String source, int maxSize)
     {
-        var sizes = new ArrayList<Integer>();
+        ArrayList<Integer> sizes = new ArrayList<>();
         for (int size : SUPPORTED_SIZES)
             if (size <= maxSize) sizes.add(size);
         // A non-power-of-two source can be served at its native size but is not a valid CDN size parameter.
         if (!SUPPORTED_SIZES.contains(maxSize)) sizes.add(maxSize);
-        var links = sizes.stream().map(size -> "[" + size + "px](" + sizeUrl(image, source, size) + ")").toList();
+        List<String> links = sizes.stream().map(size -> "[" + size + "px](" + sizeUrl(image, source, size) + ")").toList();
         String separated = String.join(" | ", links);
         if (separated.length() + 4 <= MessageEmbed.VALUE_MAX_LENGTH) return "**" + separated + "**";
         if (separated.length() <= MessageEmbed.VALUE_MAX_LENGTH) return separated;
         String compact = String.join("| ", links);
         if (compact.length() <= MessageEmbed.VALUE_MAX_LENGTH) return compact;
         // Animated URLs can be longer. Keep every verified size in one field, linking the largest one.
-        var labels = sizes.stream().map(size -> size + "px").toList();
+        List<String> labels = sizes.stream().map(size -> size + "px").toList();
         return String.join(" | ", labels.subList(0, labels.size() - 1)) + " | " + links.getLast();
     }
 
     private static User.Profile loadProfile(User user)
     {
-        var pending = user.retrieveProfile().timeout(PROFILE_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit();
+        CompletableFuture<Profile> pending = user.retrieveProfile().timeout(PROFILE_TIMEOUT_SECONDS, TimeUnit.SECONDS).submit();
         try
         {
             return pending.get(PROFILE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
