@@ -23,7 +23,7 @@ Additionally available parameters are:
   - **verbose**: log server message IDs and additional diagnostic information. It does not log DM events, message bodies, or attachment URLs.
   - **refresh**: force a global slash-command sync. Normally all command definitions are compared with Discord at startup.
 
-*Java 21 or later is required. Hideko uses JDA 6.7.0 and automatically upgrades older SQLite schemas at startup; no manual migration is required.*
+*Java 21 or later is required. Hideko uses JDA 6.8.0 and automatically upgrades older SQLite schemas at startup; no manual migration is required.*
   
 ## Initial setup  
   
