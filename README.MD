@@ -27,7 +27,7 @@ Additionally available parameters are:
   
 ## Initial setup  
   
-The first run creates `config.yml` in the current directory and exits successfully. Set `bot-token` and run the bot again. `bot-color` takes `#RRGGBB`; color names from older configuration files still work. Set `bot-owner-id` only if you want to enable owner-only `/die`; `heartbeat-link` and `random-org-api-key` are optional. Missing keys take defaults without rewriting an existing file. Invalid configuration or an unusable SQLite database causes a nonzero exit. Never commit your token or live config.
+The first run creates `config.yml` in the current directory and exits successfully. Set `bot-token` and run the bot again. `bot-color` takes `#RRGGBB`; color names from older configuration files still work, and an unknown value falls back to pink. Set `bot-owner-id` only if you want to enable owner-only `/die`; `heartbeat-link` and `random-org-api-key` are optional. Missing keys take defaults without rewriting an existing file. Invalid configuration or an unusable SQLite database causes a nonzero exit. Never commit your token or live config.
 
 When ready, the bot prints an invite link that requests only the permissions it uses, not Administrator. If an existing installation was granted Administrator, remove it manually from the bot's role.
 

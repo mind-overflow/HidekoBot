@@ -43,7 +43,7 @@ class ConfigurationSourceTest
     }
 
     @Test
-    void newConfigurationsDefaultToTheFormerPinkAndInvalidColorsAreRejected() throws IOException
+    void newConfigurationsDefaultToPinkAndUnknownColorsFallBackToIt() throws IOException
     {
         Path file = directory.resolve("config.yml");
         ConfigurationSource created = new ConfigurationSource(file);
@@ -52,9 +52,13 @@ class ConfigurationSourceTest
         assertFalse(reloaded.initConfig());
         assertEquals(Color.PINK, reloaded.botColor());
 
-        Files.writeString(file, "bot-color: not-a-color\n");
-        IOException error = assertThrows(IOException.class, () -> new ConfigurationSource(file).initConfig());
-        assertTrue(error.getMessage().contains("bot-color"));
+        for (String invalid : new String[]{"not-a-color", "'#12G'", "1221583", ""})
+        {
+            Files.writeString(file, "bot-color: " + invalid + "\n");
+            ConfigurationSource invalidColor = new ConfigurationSource(file);
+            assertFalse(invalidColor.initConfig(), invalid);
+            assertEquals(Color.PINK, invalidColor.botColor(), invalid);
+        }
     }
 
     @ParameterizedTest
@@ -70,7 +74,7 @@ class ConfigurationSourceTest
 
     @ParameterizedTest
     @ValueSource(strings = {"bot-token: [test-marker", "bot-token: test-marker\nbot-token: duplicated\n",
-            "bot-token: test-marker\nbot-owner-id: wrong\n", "prefix-commands-enabled: 'test-marker'\n", "[test-marker]\n", "bot-color: '#12G'\n", "bot-color: 1221583\n"})
+            "bot-token: test-marker\nbot-owner-id: wrong\n", "prefix-commands-enabled: 'test-marker'\n", "[test-marker]\n"})
     void rejectsMalformedOrInvalidYamlWithoutLeakingOrOverwritingIt(String original) throws IOException
     {
         Path file = directory.resolve("config.yml");

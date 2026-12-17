@@ -4,6 +4,8 @@ import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.yaml.snakeyaml.error.YAMLException;
 
 import java.awt.Color;
@@ -20,6 +22,7 @@ import java.util.Map;
 
 public class ConfigurationSource
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ConfigurationSource.class);
     private final Map<ConfigurationEntry, Object> values = new EnumMap<>(ConfigurationEntry.class);
     private final Path path;
 
@@ -76,14 +79,13 @@ public class ConfigurationSource
                 }
             } else if (entry == ConfigurationEntry.BOT_COLOR)
             {
-                try
+                Color color = parseColor(value);
+                if (color == null)
                 {
-                    value = parseColor(value);
+                    LOGGER.warn("Unknown value for {}; using the default color", key);
+                    color = parseColor(entry.getDefaultValue());
                 }
-                catch (IllegalArgumentException e)
-                {
-                    throw new IOException("Expected a color for " + key + " in " + path);
-                }
+                value = color;
             } else if (entry == ConfigurationEntry.PREFIX_COMMANDS_ENABLED)
             {
                 if (!(value instanceof Boolean))
@@ -107,9 +109,9 @@ public class ConfigurationSource
         {
             return (Color) Color.class.getField(text.toUpperCase(Locale.ROOT)).get(null);
         }
-        catch (NoSuchFieldException | IllegalAccessException e)
+        catch (RuntimeException | NoSuchFieldException | IllegalAccessException e)
         {
-            throw new IllegalArgumentException("Unknown color", e);
+            return null;
         }
     }
 
