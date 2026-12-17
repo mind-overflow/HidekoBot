@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 import wtf.beatrice.hidekobot.commands.base.CoinFlip;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.MessageCommand;
+import wtf.beatrice.hidekobot.util.CommandErrors;
 
 import java.util.Arrays;
 import java.util.LinkedList;
@@ -67,7 +68,6 @@ public class CoinFlipCommand implements MessageCommand
                 {
                     // set the command as expiring and restrict it to the user who ran it
                     CoinFlip.trackAndRestrict(message, event.getAuthor());
-                }, (error) -> {
-                });
+                }, CommandErrors.forMessage("coinflip", event.getMessage()));
     }
 }

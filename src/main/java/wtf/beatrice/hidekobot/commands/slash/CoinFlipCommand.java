@@ -5,12 +5,18 @@ import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEve
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.jetbrains.annotations.NotNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.commands.base.CoinFlip;
 import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
+import wtf.beatrice.hidekobot.util.CommandErrors;
+
+import java.util.function.Consumer;
 
 public class CoinFlipCommand extends SlashCommandImpl
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger(CoinFlipCommand.class);
 
     @Override
     public CommandCategory getCategory()
@@ -29,18 +35,13 @@ public class CoinFlipCommand extends SlashCommandImpl
     public void runSlashCommand(@NotNull SlashCommandInteractionEvent event)
     {
         // perform coin flip
+        Consumer<Throwable> onFailure = CommandErrors.forInteraction("coinflip", event);
         event.reply(CoinFlip.genRandom())
                 .addComponents(ActionRow.of(CoinFlip.getReflipButton()))
-                .queue((interaction) ->
-                {
-                    // set the command as expiring and restrict it to the user who ran it
-                    interaction.retrieveOriginal().queue((message) ->
-                    {
-                        CoinFlip.trackAndRestrict(message, event.getUser());
-                    }, (error) -> {
-                    });
-                }, (error) -> {
-                });
+                .queue(interaction -> interaction.retrieveOriginal().queue(
+                        message -> CoinFlip.trackAndRestrict(message, event.getUser()),
+                        error -> LOGGER.warn("Could not track coin flip message ({})", error.getClass().getSimpleName())),
+                        onFailure);
     }
 
 
