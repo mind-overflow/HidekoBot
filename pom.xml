@@ -31,6 +31,13 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- Nullability annotations used in sources; pinned so they do not depend on JDA's transitive set -->
+        <dependency>
+            <groupId>org.jetbrains</groupId>
+            <artifactId>annotations</artifactId>
+            <version>13.0</version>
+        </dependency>
+
         <!-- JDA depends on SLF4J for logging -->
         <dependency>
             <groupId>org.slf4j</groupId>
