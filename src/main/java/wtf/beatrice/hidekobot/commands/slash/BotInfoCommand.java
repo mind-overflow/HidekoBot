@@ -7,6 +7,7 @@ import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.commands.CommandCatalog;
 import wtf.beatrice.hidekobot.commands.base.BotInfo;
+import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 
 import java.util.List;
@@ -18,6 +19,12 @@ public class BotInfoCommand extends SlashCommandImpl
     public BotInfoCommand(CommandCatalog catalog)
     {
         this.catalog = catalog;
+    }
+
+    @Override
+    public CommandCategory getCategory()
+    {
+        return CommandCategory.TOOLS;
     }
 
     @Override

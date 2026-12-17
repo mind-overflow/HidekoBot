@@ -83,16 +83,8 @@ public final class CommandCatalog
             for (String label : labels) addUnique(aliases, normalize(label), command, "prefix alias");
             primary.put(normalize(labels.getFirst()), command);
         }
-        // shared commands keep the same category even when prefix dispatch is disabled
         Map<String, CommandCategory> categories = new HashMap<>();
-        for (String name : slash.keySet())
-        {
-            MessageCommand counterpart = aliases.get(name);
-            CommandCategory category = counterpart == null
-                    ? ("die".equals(name) ? CommandCategory.MODERATION : CommandCategory.TOOLS)
-                    : counterpart.getCategory();
-            categories.put(name, category);
-        }
+        for (SlashCommand command : slash.values()) categories.put(command.getCommandName(), command.getCategory());
         slashCategories = Map.copyOf(categories);
         prefixCommands = definitions.prefixEnabled() ? List.copyOf(primary.values()) : List.of();
         prefixByAlias = definitions.prefixEnabled() ? Map.copyOf(aliases) : Map.of();

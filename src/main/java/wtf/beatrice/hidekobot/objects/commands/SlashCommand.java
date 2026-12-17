@@ -2,6 +2,7 @@ package wtf.beatrice.hidekobot.objects.commands;
 
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
+import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import org.jetbrains.annotations.NotNull;
 
 public interface SlashCommand
@@ -21,6 +22,14 @@ public interface SlashCommand
      * @return the command data object.
      */
     CommandData getSlashCommandData();
+
+    /**
+     * Say what category this command belongs to, used by help listings.
+     *
+     * @return the command category.
+     */
+    @NotNull
+    CommandCategory getCategory();
 
     /**
      * Run the command logic by parsing the event and replying accordingly.

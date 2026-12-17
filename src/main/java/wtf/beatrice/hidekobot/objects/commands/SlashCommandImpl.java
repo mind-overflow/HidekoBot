@@ -4,7 +4,7 @@ import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEve
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import org.jetbrains.annotations.NotNull;
 
-public class SlashCommandImpl implements SlashCommand
+public abstract class SlashCommandImpl implements SlashCommand
 {
 
     @Override
@@ -12,6 +12,9 @@ public class SlashCommandImpl implements SlashCommand
     {
         return getSlashCommandData().getName();
     }
+
+    @Override
+    public abstract CommandCategory getCategory();
 
     @Override
     public CommandData getSlashCommandData()

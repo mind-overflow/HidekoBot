@@ -13,10 +13,17 @@ import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.Cache;
 import wtf.beatrice.hidekobot.commands.base.ClearChat;
 import wtf.beatrice.hidekobot.commands.base.ModerationPolicy;
+import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 
 public class ClearCommand extends SlashCommandImpl
 {
+    @Override
+    public CommandCategory getCategory()
+    {
+        return CommandCategory.MODERATION;
+    }
+
     @Override
     public CommandData getSlashCommandData()
     {

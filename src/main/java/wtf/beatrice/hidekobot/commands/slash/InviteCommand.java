@@ -12,10 +12,17 @@ import net.dv8tion.jda.api.requests.restaction.WebhookMessageEditAction;
 import net.dv8tion.jda.api.requests.restaction.interactions.ReplyCallbackAction;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.commands.base.Invite;
+import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 
 public class InviteCommand extends SlashCommandImpl
 {
+
+    @Override
+    public CommandCategory getCategory()
+    {
+        return CommandCategory.MODERATION;
+    }
 
     @Override
     public CommandData getSlashCommandData()

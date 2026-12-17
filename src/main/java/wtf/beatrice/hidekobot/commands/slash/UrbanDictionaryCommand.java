@@ -9,6 +9,7 @@ import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionary.PageView;
 import wtf.beatrice.hidekobot.commands.base.UrbanDictionarySearch;
+import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 
 import java.util.function.Function;
@@ -25,6 +26,12 @@ public class UrbanDictionaryCommand extends SlashCommandImpl
     UrbanDictionaryCommand(Function<String, UrbanDictionarySearch.Outcome> lookup)
     {
         this.lookup = lookup;
+    }
+
+    @Override
+    public CommandCategory getCategory()
+    {
+        return CommandCategory.FUN;
     }
 
     @Override

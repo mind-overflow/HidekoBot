@@ -7,6 +7,7 @@ import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.commands.base.Trivia;
 import wtf.beatrice.hidekobot.objects.MessageResponse;
+import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 import wtf.beatrice.hidekobot.util.CommandErrors;
 
@@ -19,6 +20,12 @@ public class TriviaCommand extends SlashCommandImpl
     public TriviaCommand(Trivia trivia)
     {
         this.trivia = trivia;
+    }
+
+    @Override
+    public CommandCategory getCategory()
+    {
+        return CommandCategory.FUN;
     }
 
     @Override

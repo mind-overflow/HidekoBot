@@ -7,10 +7,17 @@ import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.jetbrains.annotations.NotNull;
 import wtf.beatrice.hidekobot.commands.base.ProfileImage.ImageType;
 import wtf.beatrice.hidekobot.commands.base.ProfileImageReplies;
+import wtf.beatrice.hidekobot.objects.commands.CommandCategory;
 import wtf.beatrice.hidekobot.objects.commands.SlashCommandImpl;
 
 public class BannerCommand extends SlashCommandImpl
 {
+    @Override
+    public CommandCategory getCategory()
+    {
+        return CommandCategory.TOOLS;
+    }
+
     @Override
     public CommandData getSlashCommandData()
     {
