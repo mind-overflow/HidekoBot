@@ -34,7 +34,7 @@ public final class UrbanDictionarySearch
     public static String normalizeTerm(String raw)
     {
         if (raw == null) return "";
-        String term = raw.replaceAll("[^\\w\\s]", "").replaceAll("\\s+", " ").strip();
+        String term = raw.replaceAll("[^\\p{L}\\p{N}\\s]", "").replaceAll("\\s+", " ").strip();
         return WordUtils.capitalizeFully(term.substring(0, Math.min(64, term.length())).stripTrailing());
     }
 

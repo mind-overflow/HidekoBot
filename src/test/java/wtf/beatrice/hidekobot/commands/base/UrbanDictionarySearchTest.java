@@ -38,6 +38,15 @@ class UrbanDictionarySearchTest
     }
 
     @Test
+    void keepsAccentedLettersAndDigitsButDropsPunctuation()
+    {
+        assertEquals("Café", UrbanDictionarySearch.normalizeTerm(" café! "));
+        assertEquals("Naïve Day", UrbanDictionarySearch.normalizeTerm("naïve   DAY?"));
+        assertEquals("B2b", UrbanDictionarySearch.normalizeTerm("b2b"));
+        assertEquals("", UrbanDictionarySearch.normalizeTerm("!!!"));
+    }
+
+    @Test
     void distinguishesMissingResultsFromProviderErrors()
     {
         assertEquals(Failure.NOT_FOUND, new UrbanDictionarySearch(url -> Jsoup.parse("<p>No results</p>")).lookup("Term"));
