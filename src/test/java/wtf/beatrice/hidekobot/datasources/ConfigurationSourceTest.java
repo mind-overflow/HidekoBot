@@ -3,8 +3,10 @@ package wtf.beatrice.hidekobot.datasources;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +32,32 @@ class ConfigurationSourceTest
     }
 
     @ParameterizedTest
+    @CsvSource(value = {"'\"#12AbEf\"', 18, 171, 239", "blue, 0, 0, 255"}, quoteCharacter = '\'')
+    void resolvesHexAndLegacyNamedColors(String value, int red, int green, int blue) throws IOException
+    {
+        Path file = directory.resolve("config.yml");
+        Files.writeString(file, "bot-color: " + value + "\n");
+        ConfigurationSource source = new ConfigurationSource(file);
+        assertFalse(source.initConfig());
+        assertEquals(new Color(red, green, blue), source.botColor());
+    }
+
+    @Test
+    void newConfigurationsDefaultToTheFormerPinkAndInvalidColorsAreRejected() throws IOException
+    {
+        Path file = directory.resolve("config.yml");
+        ConfigurationSource created = new ConfigurationSource(file);
+        assertTrue(created.initConfig());
+        ConfigurationSource reloaded = new ConfigurationSource(file);
+        assertFalse(reloaded.initConfig());
+        assertEquals(Color.PINK, reloaded.botColor());
+
+        Files.writeString(file, "bot-color: not-a-color\n");
+        IOException error = assertThrows(IOException.class, () -> new ConfigurationSource(file).initConfig());
+        assertTrue(error.getMessage().contains("bot-color"));
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void readsPrefixMode(boolean enabled) throws IOException
     {
@@ -42,7 +70,7 @@ class ConfigurationSourceTest
 
     @ParameterizedTest
     @ValueSource(strings = {"bot-token: [test-marker", "bot-token: test-marker\nbot-token: duplicated\n",
-            "bot-token: test-marker\nbot-owner-id: wrong\n", "prefix-commands-enabled: 'test-marker'\n", "[test-marker]\n"})
+            "bot-token: test-marker\nbot-owner-id: wrong\n", "prefix-commands-enabled: 'test-marker'\n", "[test-marker]\n", "bot-color: '#12G'\n", "bot-color: 1221583\n"})
     void rejectsMalformedOrInvalidYamlWithoutLeakingOrOverwritingIt(String original) throws IOException
     {
         Path file = directory.resolve("config.yml");

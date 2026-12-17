@@ -6,6 +6,7 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
 
+import java.awt.Color;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 public class ConfigurationSource
@@ -72,6 +74,16 @@ public class ConfigurationSource
                 {
                     throw new IOException("Expected a Discord user ID for " + key + " in " + path);
                 }
+            } else if (entry == ConfigurationEntry.BOT_COLOR)
+            {
+                try
+                {
+                    value = parseColor(value);
+                }
+                catch (IllegalArgumentException e)
+                {
+                    throw new IOException("Expected a color for " + key + " in " + path);
+                }
             } else if (entry == ConfigurationEntry.PREFIX_COMMANDS_ENABLED)
             {
                 if (!(value instanceof Boolean))
@@ -84,6 +96,27 @@ public class ConfigurationSource
         }
         values.putAll(loaded);
         return false;
+    }
+
+    /** Accepts {@code #RRGGBB} or, for configurations created by older versions, a {@link Color} constant name. */
+    private static Color parseColor(Object value)
+    {
+        String text = String.valueOf(value).strip();
+        if (text.matches("#[0-9a-fA-F]{6}")) return Color.decode(text);
+        try
+        {
+            return (Color) Color.class.getField(text.toUpperCase(Locale.ROOT)).get(null);
+        }
+        catch (NoSuchFieldException | IllegalAccessException e)
+        {
+            throw new IllegalArgumentException("Unknown color", e);
+        }
+    }
+
+    /** @return the embed color, resolved once when the configuration was loaded. */
+    public Color botColor()
+    {
+        return (Color) getConfigValue(ConfigurationEntry.BOT_COLOR);
     }
 
     public boolean prefixCommandsEnabled()

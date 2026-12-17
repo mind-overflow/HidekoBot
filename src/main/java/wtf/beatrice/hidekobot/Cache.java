@@ -2,8 +2,6 @@ package wtf.beatrice.hidekobot;
 
 import net.dv8tion.jda.api.Permission;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.datasources.ConfigurationEntry;
 import wtf.beatrice.hidekobot.datasources.ConfigurationSource;
 import wtf.beatrice.hidekobot.datasources.DatabaseSource;
@@ -11,7 +9,6 @@ import wtf.beatrice.hidekobot.datasources.PropertiesSource;
 import wtf.beatrice.hidekobot.listeners.MessageLogger;
 
 import java.awt.*;
-import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -26,7 +23,6 @@ public class Cache
 
 
     private static final String BOT_PREFIX = "hideko";
-    private static final Logger LOGGER = LoggerFactory.getLogger(Cache.class);
 
     private static PropertiesSource propertiesSource = null;
     private static ConfigurationSource configurationSource = null;
@@ -216,20 +212,7 @@ public class Cache
      */
     public static Color getBotColor()
     {
-        Color defaultColor = Color.PINK;
-        if (configurationSource == null) return defaultColor;
-        String colorName = (String) configurationSource.getConfigValue(ConfigurationEntry.BOT_COLOR);
-
-        Color color = null;
-        try
-        {
-            Field field = Color.class.getField(colorName);
-            color = (Color) field.get(null);
-        } catch (RuntimeException | NoSuchFieldException | IllegalAccessException e)
-        {
-            LOGGER.error("Unknown color: {}", colorName);
-        }
-        return color == null ? defaultColor : color;
+        return configurationSource == null ? Color.PINK : configurationSource.botColor();
     }
 
 
