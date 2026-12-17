@@ -17,14 +17,8 @@ public abstract class SlashCommandImpl implements SlashCommand
     public abstract CommandCategory getCategory();
 
     @Override
-    public CommandData getSlashCommandData()
-    {
-        return null;
-    }
+    public abstract CommandData getSlashCommandData();
 
     @Override
-    public void runSlashCommand(@NotNull SlashCommandInteractionEvent event)
-    {
-        event.reply("Base command implementation").queue();
-    }
+    public abstract void runSlashCommand(@NotNull SlashCommandInteractionEvent event);
 }
