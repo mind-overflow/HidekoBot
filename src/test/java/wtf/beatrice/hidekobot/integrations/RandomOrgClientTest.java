@@ -3,13 +3,16 @@ package wtf.beatrice.hidekobot.integrations;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
-import org.json.JSONObject;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import wtf.beatrice.hidekobot.util.Json;
 import org.junit.jupiter.api.Test;
 import wtf.beatrice.hidekobot.integrations.RandomOrgClient.ProviderException;
 import wtf.beatrice.hidekobot.integrations.RandomOrgClient.Seed;
 import wtf.beatrice.hidekobot.util.RandomUtil;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
@@ -30,11 +33,18 @@ class RandomOrgClientTest
     {
         byte[] expected = new byte[160];
         expected[1] = 42;
-        AtomicReference<JSONObject> received = new AtomicReference<>();
+        AtomicReference<JsonNode> received = new AtomicReference<>();
         AtomicReference<String> method = new AtomicReference<>();
         HttpServer server = server(exchange -> {
             method.set(exchange.getRequestMethod());
-            received.set(new JSONObject(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+            try
+            {
+                received.set(Json.MAPPER.readTree(exchange.getRequestBody().readAllBytes()));
+            }
+            catch (IOException e)
+            {
+                throw new UncheckedIOException(e);
+            }
             reply(exchange, 200, seedResponse(expected, 2500));
         });
         try
@@ -43,12 +53,12 @@ class RandomOrgClientTest
             assertArrayEquals(expected, seed.bytes());
             assertEquals(Duration.ofMillis(2500), seed.advisoryDelay());
             assertEquals("POST", method.get());
-            assertEquals("generateBlobs", received.get().getString("method"));
-            JSONObject params = received.get().getJSONObject("params");
-            assertEquals("test-key-not-a-secret", params.getString("apiKey"));
-            assertEquals(1, params.getInt("n"));
-            assertEquals(1280, params.getInt("size"));
-            assertEquals("base64", params.getString("format"));
+            assertEquals("generateBlobs", received.get().path("method").asText());
+            JsonNode params = received.get().path("params");
+            assertEquals("test-key-not-a-secret", params.path("apiKey").asText());
+            assertEquals(1, params.path("n").asInt());
+            assertEquals(1280, params.path("size").asInt());
+            assertEquals("base64", params.path("format").asText());
         } finally
         {
             server.stop(0);
@@ -153,9 +163,11 @@ class RandomOrgClientTest
 
     private static String seedResponse(byte[] seed, int waitMillis)
     {
-        return new JSONObject().put("jsonrpc", "2.0").put("id", 1).put("result", new JSONObject()
-                .put("advisoryDelay", waitMillis).put("random", new JSONObject().put("data", List.of(Base64.getEncoder().encodeToString(seed)))))
-                .toString();
+        ObjectNode random = Json.MAPPER.createObjectNode();
+        random.set("data", Json.MAPPER.valueToTree(List.of(Base64.getEncoder().encodeToString(seed))));
+        ObjectNode result = Json.MAPPER.createObjectNode().put("advisoryDelay", waitMillis);
+        result.set("random", random);
+        return Json.MAPPER.createObjectNode().put("jsonrpc", "2.0").put("id", 1).set("result", result).toString();
     }
 
     private static void reply(HttpExchange exchange, int status, String body) throws IOException

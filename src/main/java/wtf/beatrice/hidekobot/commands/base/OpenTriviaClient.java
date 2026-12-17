@@ -1,18 +1,17 @@
 package wtf.beatrice.hidekobot.commands.base;
 
 import org.apache.commons.text.StringEscapeUtils;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
 import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import wtf.beatrice.hidekobot.objects.fun.TriviaCategory;
 import wtf.beatrice.hidekobot.objects.fun.TriviaQuestion;
+import wtf.beatrice.hidekobot.util.Json;
 
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
@@ -59,21 +58,20 @@ public final class OpenTriviaClient
         {
             current = cachedCategories;
             if (isFresh(current)) return current.categories();
-            JSONArray rows = get(CATEGORIES).getJSONArray("trivia_categories");
+            CategoryList payload = get(CATEGORIES, CategoryList.class);
+            List<CategoryRow> rows = payload == null ? null : payload.trivia_categories();
+            if (rows == null) throw new Failure(Reason.UNAVAILABLE);
             ArrayList<TriviaCategory> categories = new ArrayList<>();
-            for (int i = 0; i < rows.length(); i++)
+            for (CategoryRow row : rows)
             {
-                JSONObject row = rows.getJSONObject(i);
-                String name = row.getString("name").strip();
-                int id = row.getInt("id");
+                if (row == null || row.name() == null) throw new Failure(Reason.UNAVAILABLE);
+                String name = row.name().strip();
+                int id = row.id();
                 if (!name.isEmpty() && name.length() <= 100 && id > 0) categories.add(new TriviaCategory(name, id));
             }
             List<TriviaCategory> result = List.copyOf(categories);
             cachedCategories = new CategoryCache(result, nanoTime.getAsLong());
             return result;
-        } catch (JSONException e)
-        {
-            throw new Failure(Reason.UNAVAILABLE, e);
         } finally
         {
             categoryRefresh.unlock();
@@ -90,25 +88,27 @@ public final class OpenTriviaClient
         reserveQuestionRequest();
         try
         {
-            JSONObject payload = get(QUESTIONS + categoryId);
-            switch (payload.getInt("response_code"))
+            QuestionList payload = get(QUESTIONS + categoryId, QuestionList.class);
+            if (payload == null || payload.response_code() == null) throw new Failure(Reason.UNAVAILABLE);
+            switch (payload.response_code())
             {
                 case 0 -> { }
                 case 1 -> throw new Failure(Reason.NO_QUESTIONS);
                 case 5 -> throw new Failure(Reason.RATE_LIMITED);
                 default -> throw new Failure(Reason.UNAVAILABLE);
             }
-            JSONArray rows = payload.getJSONArray("results");
+            if (payload.results() == null) throw new Failure(Reason.UNAVAILABLE);
             ArrayList<TriviaQuestion> questions = new ArrayList<>();
-            for (int i = 0; i < Math.min(rows.length(), 10); i++)
+            for (QuestionRow row : payload.results().subList(0, Math.min(payload.results().size(), 10)))
             {
-                JSONObject row = rows.getJSONObject(i);
-                String question = decode(row.getString("question"));
-                String correct = decode(row.getString("correct_answer"));
-                JSONArray wrong = row.getJSONArray("incorrect_answers");
-                if (question.isEmpty() || correct.isEmpty() || wrong.length() != 3) continue;
+                if (row == null || row.question() == null || row.correct_answer() == null
+                        || row.incorrect_answers() == null || row.incorrect_answers().size() != 3
+                        || row.incorrect_answers().stream().anyMatch(Objects::isNull)) continue;
+                String question = decode(row.question());
+                String correct = decode(row.correct_answer());
+                if (question.isEmpty() || correct.isEmpty()) continue;
                 List<String> incorrect = new ArrayList<>(3);
-                for (int j = 0; j < wrong.length(); j++) incorrect.add(decode(wrong.getString(j)));
+                for (String wrong : row.incorrect_answers()) incorrect.add(decode(wrong));
                 if (incorrect.stream().anyMatch(String::isEmpty)) continue;
                 questions.add(new TriviaQuestion(question, correct, List.copyOf(incorrect)));
             }
@@ -118,9 +118,6 @@ public final class OpenTriviaClient
         {
             if (e.reason() == Reason.RATE_LIMITED) extendCooldown(e.retryDelay);
             throw e;
-        } catch (JSONException e)
-        {
-            throw new Failure(Reason.UNAVAILABLE, e);
         }
     }
 
@@ -129,18 +126,18 @@ public final class OpenTriviaClient
         return StringEscapeUtils.unescapeHtml4(html).strip();
     }
 
-    private JSONObject get(String url) throws Failure
+    private <T> T get(String url, Class<T> type) throws Failure
     {
         try
         {
             Response response = fetcher.fetch(url);
             if (response.status() == 429) throw new Failure(Reason.RATE_LIMITED, null, retryDelay(response.retryAfter()));
             if (response.status() < 200 || response.status() >= 300) throw new Failure(Reason.UNAVAILABLE);
-            return new JSONObject(response.body());
+            return Json.MAPPER.readValue(response.body(), type);
         } catch (Failure e)
         {
             throw e;
-        } catch (IOException | JSONException e)
+        } catch (IOException e)
         {
             throw new Failure(Reason.UNAVAILABLE, e);
         }
@@ -179,6 +176,10 @@ public final class OpenTriviaClient
     @FunctionalInterface
     interface Fetcher { Response fetch(String url) throws IOException; }
     record Response(int status, String retryAfter, String body) { }
+    record CategoryRow(String name, int id) { }
+    record CategoryList(List<CategoryRow> trivia_categories) { }
+    record QuestionRow(String question, String correct_answer, List<String> incorrect_answers) { }
+    record QuestionList(Integer response_code, List<QuestionRow> results) { }
     private record CategoryCache(List<TriviaCategory> categories, long fetchedAt) { }
 
     public enum Reason { UNAVAILABLE, NO_QUESTIONS, RATE_LIMITED }

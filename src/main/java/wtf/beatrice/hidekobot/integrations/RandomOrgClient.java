@@ -1,8 +1,8 @@
 package wtf.beatrice.hidekobot.integrations;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import wtf.beatrice.hidekobot.util.Json;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -43,9 +43,10 @@ public final class RandomOrgClient
 
     public Seed requestSeed() throws IOException, InterruptedException
     {
-        JSONObject payload = new JSONObject().put("jsonrpc", "2.0").put("id", REQUEST_ID).put("method", "generateBlobs")
-                .put("params", new JSONObject().put("apiKey", apiKey).put("n", 1).put("size", SEED_BYTES * Byte.SIZE)
-                        .put("format", "base64"));
+        ObjectNode payload = Json.MAPPER.createObjectNode().put("jsonrpc", "2.0").put("id", REQUEST_ID)
+                .put("method", "generateBlobs");
+        payload.putObject("params").put("apiKey", apiKey).put("n", 1).put("size", SEED_BYTES * Byte.SIZE)
+                .put("format", "base64");
         HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
                 .header("Content-Type", "application/json").header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString())).build();
@@ -93,19 +94,19 @@ public final class RandomOrgClient
     {
         try
         {
-            JSONObject payload = new JSONObject(body);
-            if (!"2.0".equals(payload.getString("jsonrpc")) || payload.getInt("id") != REQUEST_ID)
+            JsonNode payload = Json.MAPPER.readTree(body);
+            if (!"2.0".equals(payload.path("jsonrpc").asText()) || payload.path("id").asLong(-1) != REQUEST_ID)
                 throw new IOException("Unexpected Random.org response identifier");
-            if (payload.has("error"))
-                throw new ProviderException("JSON-RPC error " + payload.getJSONObject("error").getInt("code"));
-            JSONObject result = payload.getJSONObject("result");
-            JSONArray data = result.getJSONObject("random").getJSONArray("data");
-            if (data.length() != 1) throw new IOException("Unexpected Random.org blob count");
-            byte[] seed = Base64.getDecoder().decode(data.getString(0));
+            JsonNode error = payload.get("error");
+            if (error != null) throw new ProviderException("JSON-RPC error " + error.path("code").asText("unknown"));
+            JsonNode result = payload.path("result");
+            JsonNode data = result.path("random").path("data");
+            if (!data.isArray() || data.size() != 1) throw new IOException("Unexpected Random.org blob count");
+            byte[] seed = Base64.getDecoder().decode(data.get(0).asText());
             if (seed.length != SEED_BYTES) throw new IOException("Unexpected Random.org seed length");
-            long waitMillis = Math.clamp(result.optLong("advisoryDelay", 0), 0, Duration.ofDays(1).toMillis());
+            long waitMillis = Math.clamp(result.path("advisoryDelay").asLong(0), 0, Duration.ofDays(1).toMillis());
             return new Seed(seed, Duration.ofMillis(waitMillis));
-        } catch (JSONException | IllegalArgumentException e)
+        } catch (IllegalArgumentException e)
         {
             throw new IOException("Invalid Random.org response", e);
         }

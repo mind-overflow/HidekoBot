@@ -3,7 +3,8 @@ package wtf.beatrice.hidekobot.util;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
-import org.json.JSONObject;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wtf.beatrice.hidekobot.commands.CommandCatalog;
@@ -54,9 +55,22 @@ public class CommandUtil
         Map<String, CommandData> byKey = remote.stream().collect(Collectors.toMap(CommandUtil::commandKey, Function.identity()));
         return local.stream().anyMatch(expected -> {
             CommandData current = byKey.get(commandKey(expected));
-            return current == null || !new JSONObject(expected.toData().toString())
-                    .similar(new JSONObject(current.toData().toString()));
+            return current == null || !sameJson(expected.toData().toString(), current.toData().toString());
         });
+    }
+
+    /** Compares by JSON structure, so key order does not matter. */
+    private static boolean sameJson(String left, String right)
+    {
+        try
+        {
+            JsonNode parsed = Json.MAPPER.readTree(left);
+            return parsed.equals(Json.MAPPER.readTree(right));
+        }
+        catch (JsonProcessingException e)
+        {
+            throw new IllegalStateException("Could not compare command definitions", e);
+        }
     }
 
     private static String commandKey(CommandData command)

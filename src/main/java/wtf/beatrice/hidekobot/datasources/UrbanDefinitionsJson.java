@@ -1,35 +1,40 @@
 package wtf.beatrice.hidekobot.datasources;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import wtf.beatrice.hidekobot.objects.fun.UrbanDefinition;
+import wtf.beatrice.hidekobot.util.Json;
 
-import java.util.ArrayList;
 import java.util.List;
 
 final class UrbanDefinitionsJson
 {
+    private static final TypeReference<List<UrbanDefinition>> DEFINITIONS = new TypeReference<>() { };
+
     private UrbanDefinitionsJson() { }
 
     static String encode(List<UrbanDefinition> definitions)
     {
-        JSONArray json = new JSONArray();
-        for (UrbanDefinition entry : definitions)
-            json.put(new JSONObject().put("meaning", entry.meaning()).put("example", entry.example())
-                    .put("author", entry.author()).put("date", entry.date()));
-        return json.toString();
+        try
+        {
+            return Json.MAPPER.writeValueAsString(definitions);
+        }
+        catch (JsonProcessingException e)
+        {
+            throw new IllegalStateException("Could not save definitions", e);
+        }
     }
 
+    /** @throws IllegalArgumentException if the saved payload cannot be read */
     static List<UrbanDefinition> decode(String data)
     {
-        JSONArray json = new JSONArray(data);
-        ArrayList<UrbanDefinition> entries = new ArrayList<>(json.length());
-        for (int i = 0; i < json.length(); i++)
+        try
         {
-            JSONObject entry = json.getJSONObject(i);
-            entries.add(new UrbanDefinition(entry.getString("meaning"), entry.getString("example"),
-                    entry.getString("author"), entry.getString("date")));
+            return Json.MAPPER.readValue(data, DEFINITIONS);
         }
-        return List.copyOf(entries);
+        catch (JsonProcessingException e)
+        {
+            throw new IllegalArgumentException("Invalid saved definitions", e);
+        }
     }
 }
