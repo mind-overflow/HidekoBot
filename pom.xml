@@ -105,7 +105,7 @@
             <dependency>
                 <groupId>com.google.protobuf</groupId>
                 <artifactId>protobuf-java</artifactId>
-                <version>4.34.0</version>
+                <version>4.37.1</version>
             </dependency>
             <!-- Preserve Gson version used by JDA's Tink dependency after removing Random.org library. -->
             <dependency>
